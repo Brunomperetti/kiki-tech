@@ -8,7 +8,7 @@ from copy import deepcopy
 from datetime import datetime, timezone, timedelta
 from sqlalchemy import select
 from app.database.models import CatalogSnapshot, ImportJobRecord
-from app.integrations.tiendanube.client import _id
+from app.integrations.tiendanube.client import TiendanubeError, _id
 
 PRODUCT = {"name", "description", "brand", "categories", "tags", "seo_title", "seo_description", "video_url"}
 VARIANT = {"sku", "barcode", "price", "promotional_price", "stock", "weight", "width", "height", "depth"}
@@ -63,11 +63,25 @@ def read_options(client):
     locations, error = [], None
     try:
         locations = client.list_resource("locations")
-        locations = [{"id": str(row["id"]), "name": str(row.get("name") or row["id"])[:180]} for row in locations]
-        if any(not x["id"] or len(x["id"]) > 120 for x in locations) or len({x["id"] for x in locations}) != len(locations):
-            raise ValueError
-    except Exception:
-        locations, error = [], "No se pudo verificar la lista de depósitos. Stock bloqueado; las categorías siguen disponibles."
+        normalized_locations = []
+        for row in locations:
+            ident = row.get("id")
+            if not isinstance(ident, (str, int)) or isinstance(ident, bool) or not str(ident).strip():
+                raise ValueError("Identidad de depósito inválida")
+            name = row.get("name")
+            if isinstance(name, dict):
+                name = next((name[key] for key in ("es_AR", "es", "pt_BR", "en_US")
+                             if isinstance(name.get(key), str) and name[key].strip()), None)
+            normalized_locations.append({"id": str(ident), "name": (name if isinstance(name, str) and name.strip() else str(ident))[:180]})
+        locations = normalized_locations
+        if not locations or any(len(x["id"]) > 120 for x in locations) or len({x["id"] for x in locations}) != len(locations):
+            raise ValueError("Lista de depósitos vacía o incompatible")
+    except TiendanubeError as exc:
+        locations, error = [], f"Tiendanube respondió HTTP {exc.status_code} al consultar depósitos. Stock bloqueado; las categorías siguen disponibles."
+        if exc.status_code in (401, 403):
+            error += " Revisá la autorización de lectura de depósitos (read_locations)."
+    except (ValueError, TypeError, KeyError):
+        locations, error = [], "La lista de depósitos recibida no es verificable. Stock bloqueado; las categorías siguen disponibles."
     return {"categories": normalized, "locations": locations, "locations_error": error}
 
 

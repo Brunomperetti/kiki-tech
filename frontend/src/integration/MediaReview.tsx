@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { KikiMedia } from "../types/ecomm-app";
 import { captureDate, request } from "./catalog-adapter";
 import { isAuxiliaryPilot } from "./hileret-pilot";
+import "./tiendanube-forms.css";
 
 type PermissionState =
   | "NO_PERMISSION"
@@ -308,7 +309,7 @@ export function MediaReview({
     );
 
   return (
-    <section aria-label="Revisión de imágenes y videos">
+    <section className="tn-media-review" aria-label="Revisión de imágenes y videos">
       <h4>Imágenes y videos de esta variante</h4>
       <p>
         La URL pública no acredita derechos de uso. El permiso corresponde a
@@ -432,8 +433,9 @@ export function MediaReview({
             </div>
           )}
           {data && (
-            <details>
+            <details className="tn-media-permission">
               <summary>Revisar permiso de este recurso</summary>
+              <p>1. Elegí el documento original y su cita. 2. Completá la justificación. 3. Confirmá la revisión y registrá la decisión. Si no hay un permiso documentado, dejá el recurso pendiente.</p>
               <label>
                 Documento del permiso{" "}
                 <select
@@ -547,7 +549,7 @@ export function MediaReview({
                   onChange={(event) => setReason(event.target.value)}
                 />
               </label>
-              <label>
+              <label className="tn-check">
                 <input
                   type="checkbox"
                   checked={confirmed}
