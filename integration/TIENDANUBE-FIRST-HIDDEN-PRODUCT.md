@@ -68,3 +68,10 @@ Sólo el bootstrap sintético instala el doble local; ejecutar
 `KIKI_TN_SUBMISSION_SCENARIO=offline-hidden-only npm run test:integration --
  tiendanube-manual-send.spec.ts` con la pasarela local existente y después retirar
 el archivo y los contenedores/volumen descartables. Sin red en contenedores.
+
+Enlace administrativo corregido: `TIENDANUBE_ADMIN_DOMAIN` indica exclusivamente
+el hostname de la tienda configurada, por ejemplo `kikimarket.mitiendanube.com`.
+Los envíos exitosos de esa misma tienda generan
+`https://<dominio>/admin/products/<ID remoto>`, incluidos recibos antiguos, sin
+reescribirlos. Sin dominio configurado o para otra tienda se omite el enlace.
+Esta opción está preparada en código; no se cambiaron variables productivas.

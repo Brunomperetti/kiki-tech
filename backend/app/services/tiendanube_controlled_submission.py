@@ -15,6 +15,7 @@ from uuid import UUID
 
 from sqlalchemy import select, update, func, or_
 
+from app.core.config import get_settings
 from app.database.models import ImportJobRecord
 from app.integrations.tiendanube.client import TiendanubeClient, TiendanubeError, _id
 from app.services.commercial_channel_export_service import preview_commercial_export
@@ -76,6 +77,38 @@ def _row(db, ident):
     return row
 
 
+def admin_product_url(settings, audit, state):
+    """A configured store hostname; never a guessed global admin route.
+
+    No network request or token access. Old receipts resolve correctly without
+    rewriting their historical provider response or commercial information.
+    """
+    if state != "SUCCEEDED" or str(getattr(settings, "tiendanube_store_id", "")) != str(audit.get("store_id")):
+        return None
+    domain = getattr(settings, "tiendanube_admin_domain", "")
+    if not isinstance(domain, str):
+        return None
+    domain = domain.strip().lower()
+    if (len(domain) > 253 or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", domain)
+            or "." not in domain or ".." in domain
+            or domain.endswith((".localhost", ".local", ".internal", ".invalid"))
+            or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part) for part in domain.split("."))):
+        return None
+    import ipaddress
+    try:
+        ipaddress.ip_address(domain)
+    except ValueError:
+        if domain.rsplit(".", 1)[-1].isdigit():
+            return None
+    else:
+        return None
+    try:
+        ident = _id(audit.get("target_product_id"))
+    except ValueError:
+        return None
+    return f"https://{domain}/admin/products/{ident}"
+
+
 def public(row):
     audit = row.diagnostics
     return {"id": row.id, "state": row.status, "revision": row.processed,
@@ -85,8 +118,7 @@ def public(row):
             "preview_fingerprint": audit["preview_fingerprint"],
             "payload_preview": deepcopy(audit["payload"]),
             "review_mode": audit.get("review_mode", "DOCUMENTED"),
-            "product_admin_url": (f"https://www.tiendanube.com/admin/v2/products/{audit['target_product_id']}"
-                                  if row.status == "SUCCEEDED" and audit.get("target_product_id") else None),
+            "product_admin_url": admin_product_url(get_settings(), audit, row.status),
             "optional_fields_notice": "No se envían precios, stock, categorías locales sin equivalencia, imágenes sin permisos, videos ni medidas no disponibles. Se pueden completar después en Tiendanube. La presentación debe estar incluida en el nombre revisado.",
             "blockers": audit.get("blockers", []), "history": audit.get("history", []),
             "created_at": audit["created_at"], "expires_at": audit["expires_at"],

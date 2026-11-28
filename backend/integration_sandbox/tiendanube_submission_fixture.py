@@ -16,10 +16,12 @@ def install(application, settings):
     cfg = settings.model_copy(update={
         "kiki_tiendanube_read_enabled": True, "kiki_tiendanube_writes_enabled": True,
         "tiendanube_store_id": "123",
+        "tiendanube_admin_domain": "tienda-sintetica.mitiendanube.com",
     })
     from pydantic import SecretStr
     cfg.tiendanube_access_token = SecretStr("SYNTHETIC-TN-NOT-A-CREDENTIAL")
     routes.get_settings = lambda: cfg
+    service.get_settings = lambda: cfg
     products = []
     calls = []
     def transport(method, url, **kwargs):
