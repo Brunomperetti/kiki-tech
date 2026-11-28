@@ -98,10 +98,11 @@ test("guardar, previsualizar, confirmar creación oculta y recuperar resultado s
   await page.getByRole("button", { name: "Cargar producto en Tiendanube", exact: true }).click();
   await expect(page.getByRole("region", { name: "Envíos controlados a Tiendanube" })).toContainText("Contenido enviado con confirmación");
   const current = page.getByRole("region", { name: "Envíos controlados a Tiendanube", exact: true });
-  await current.getByLabel("Operación", { exact: true }).selectOption("UPDATE_CONTENT");
+  await expect(current.getByLabel("Operación", { exact: true })).toHaveValue("UPDATE_CONTENT");
+  await expect(current.getByLabel("Operación", { exact: true }).locator('option[value="CREATE_HIDDEN"]')).toBeDisabled();
   await expect(current.getByLabel("Producto creado previamente desde KIKI", { exact: true })).toHaveValue(receipt.target_product_id);
   const chooser = current.getByRole("group", { name: "Campos que serán enviados", exact: true });
-  for (const checkbox of await chooser.getByRole("checkbox").all()) await checkbox.uncheck();
+  for (const checkbox of await chooser.getByRole("checkbox").all()) await expect(checkbox).not.toBeChecked();
   await chooser.getByRole("checkbox", { name: "Descripción", exact: true }).check();
   await current.getByRole("checkbox", { name: /Revisé nombre, marca/ }).check();
   const updatedPreview = page.waitForResponse(r => r.url().endsWith(base + "/preview") && r.request().method() === "POST");
