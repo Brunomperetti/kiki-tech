@@ -23,7 +23,10 @@ async function open(page: Page, id: string) {
     await page.getByLabel("Categoría Tiendanube", { exact: true }).selectOption("10");
     await page.getByLabel("Subcategoría Tiendanube", { exact: true }).selectOption("11");
     await page.getByLabel("Depósito autorizado para stock", { exact: true }).selectOption("loc-b");
-    await page.getByLabel("Precio de venta autorizado", { exact: true }).fill("1500.00");
+    const priceField = page.getByLabel("Precio de venta autorizado", { exact: true });
+    await expect(priceField).toHaveCSS("box-sizing", "border-box");
+    await expect(priceField.locator("..")).toHaveCSS("flex-direction", "column");
+    await priceField.fill("1500.00");
     await page.getByLabel("Fuente y autorización de precios (quién los administra; mínimo 20 caracteres)", { exact: true }).fill("PRUEBA: responsable comercial autoriza; ninguna otra integración administra estos precios.");
     await page.getByLabel("Stock autorizado (cantidad entera, sin stock infinito)", { exact: true }).fill("12");
     await page.getByLabel("Fuente y autorización del stock (quién lo administra; mínimo 20 caracteres)", { exact: true }).fill("PRUEBA: responsable del depósito B autoriza; ninguna otra integración administra este stock.");
@@ -40,6 +43,10 @@ async function open(page: Page, id: string) {
   await page.getByRole("button", { name: "Ver Tiendanube", exact: true }).click();
   const panel = page.getByRole("region", { name: "Envíos controlados a Tiendanube", exact: true });
   await panel.getByRole("button", { name: "Cargar producto en Tiendanube", exact: true }).click();
+  const categoryCheck = panel.getByRole("checkbox", { name: "Categorías y subcategorías", exact: true });
+  await expect(categoryCheck.locator("..")).toHaveCSS("display", "flex");
+  await expect(categoryCheck.locator("..")).toHaveCSS("flex-direction", "row");
+  await expect(categoryCheck).toHaveCSS("width", "17px");
   await panel.getByRole("checkbox", { name: /Revisé nombre, marca/ }).check();
   if (["9104007", "9104008"].includes(id)) {
     await panel.getByRole("checkbox", { name: "Precio autorizado", exact: true }).check();
