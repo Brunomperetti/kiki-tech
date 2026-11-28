@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { CatalogError, request, validVariantId } from "./catalog-adapter";
 import { fieldKeys, workspacePath } from "./workspace-adapter";
 
-type Field = (typeof fieldKeys)[number];
+type Field = Exclude<(typeof fieldKeys)[number], "tiendanube">;
 const states = [
   "APPROVED_BACKED",
   "FILLED_UNBACKED",

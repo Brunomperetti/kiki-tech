@@ -1,6 +1,7 @@
 """Official Tiendanube API boundary; no automatic writes or retries."""
 import json
 import re
+from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -146,7 +147,7 @@ class TiendanubeClient:
         """Same product endpoint, explicit manual draft, strict field allowlist."""
         if not self._writes_enabled:
             raise PermissionError("Escritura Tiendanube deshabilitada")
-        allowed = {"name", "description", "brand", "seo_title", "seo_description", "published", "variants"}
+        allowed = {"name", "description", "brand", "seo_title", "seo_description", "published", "variants", "categories", "tags", "video_url"}
         if not isinstance(payload, dict) or set(payload) - allowed or payload.get("published") is not False:
             raise ValueError("Sólo se admite la creación oculta con campos comerciales revisados")
         for key in ("name", "description", "seo_title", "seo_description"):
@@ -167,6 +168,65 @@ class TiendanubeClient:
             _id(result.get("id"))
         except ValueError:
             raise TiendanubeError(502, outcome_unknown=True) from None
+        return result
+
+
+    def list_resource(self, resource):
+        if resource not in {"categories", "locations"}:
+            raise ValueError("Recurso de opciones inválido")
+        rows, size = [], 0
+        started = monotonic()
+        for page in range(1, 21):
+            if monotonic() - started > 45:
+                raise ValueError("Tiempo de consulta de opciones agotado")
+            result = self._get("/" + resource, {"page": page, "per_page": 100})
+            if not isinstance(result, list) or len(result) > 100 or any(not isinstance(r, dict) for r in result):
+                raise TiendanubeError(502)
+            size += len(json.dumps(result, ensure_ascii=False).encode())
+            if size > 4 * 1024 * 1024 or monotonic() - started > 45:
+                raise ValueError("Las opciones superan el límite de tamaño o tiempo")
+            rows.extend(result)
+            if len(result) < 100:
+                return rows
+        raise ValueError("No se completó la paginación de opciones")
+
+    def product_resource(self, product_id, resource):
+        if resource not in {"variants", "images"}:
+            raise ValueError("Recurso de producto inválido")
+        result = self._get("/products/" + _id(product_id) + "/" + resource)
+        if not isinstance(result, list) or len(result) > 1000 or any(not isinstance(r, dict) for r in result):
+            raise TiendanubeError(502)
+        return result
+
+    def write_resource(self, product_id, kind, payload, *, variant_id=None):
+        from app.services.tiendanube_product_fields import PRODUCT, VARIANT
+        if not self._writes_enabled:
+            raise PermissionError("Escritura Tiendanube deshabilitada")
+        path = "/products/" + _id(product_id)
+        if kind == "product":
+            allowed, method = PRODUCT | {"visibility"}, "PUT"
+        elif kind == "variant":
+            allowed, method = VARIANT | {"inventory_levels"}, "PUT"
+            path += "/variants/" + _id(variant_id)
+        elif kind == "image":
+            allowed, method = {"src", "position", "seo"}, "POST"
+            path += "/images"
+        else:
+            raise ValueError("Operación no admitida")
+        if not isinstance(payload, dict) or not payload or set(payload) - allowed:
+            raise ValueError("Campos fuera del contrato autorizado")
+        result = self._transport(method, self._base + path, headers=self._headers.copy(), payload=payload)
+        expected = variant_id if kind == "variant" else product_id
+        if not isinstance(result, dict):
+            raise TiendanubeError(502, outcome_unknown=True)
+        try:
+            _id(result.get("id"))
+        except ValueError:
+            raise TiendanubeError(502, outcome_unknown=True) from None
+        if kind != "image" and str(result["id"]) != str(expected):
+            raise TiendanubeError(502, outcome_unknown=True)
+        if kind == "product" and "visibility" in payload and result.get("visibility") != payload["visibility"]:
+            raise TiendanubeError(502, outcome_unknown=True)
         return result
 
 

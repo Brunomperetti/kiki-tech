@@ -5,6 +5,7 @@ import {
   environmentText,
 } from "./runtime";
 import { GenerationReadiness } from "./GenerationReadiness";
+import { TiendanubeProductFields } from "./TiendanubeProductFields";
 import { ChannelsPanel } from "./ChannelsPanel";
 import {
   useEffect,
@@ -670,6 +671,7 @@ export function PersistentWorkspace({
                         : undefined
                     }
                   />
+                  <TiendanubeProductFields fields={fields} csrf={csrf} onChange={value => { setFields(previous => previous ? { ...previous, tiendanube: value } : previous); setMessage(""); }} />
                   <label className="i-editor-state">
                     Estado editorial
                     <select

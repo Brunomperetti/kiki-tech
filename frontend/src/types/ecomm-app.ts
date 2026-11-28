@@ -649,6 +649,7 @@ export interface KikiAttribute {name:string;value:string}
 export interface KikiMedia {kind:'IMAGE'|'VIDEO';url:string;alt:string;source_url:string}
 export interface KikiSource {kind:KikiSourceKind;name:string;url:string;note:string;verified:boolean}
 export interface EcommEditableFields {
+  tiendanube?: Record<string, string>;
   brand:string;manufacturer:string;title:string;short_title:string;
   short_description:string;description:string;details:string;
   presentation:string;category:string;subcategory:string;
