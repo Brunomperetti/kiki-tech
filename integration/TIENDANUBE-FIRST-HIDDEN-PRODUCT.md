@@ -1,70 +1,69 @@
-# Primera carga oculta desde KIKI
+# Crear y actualizar desde KIKI — Tiendanube 2025-03
 
-Se reutilizan el editor versionado, el cliente Tiendanube, la lectura completa del
-catálogo y el registro `TN_CONTROLLED` en `import_jobs`. Sin tablas, migraciones,
-credenciales ni servicios nuevos. La interfaz anterior y la preparación editorial
-avanzada se conservan.
+Se conserva #236 y el enlace administrativo de `0a4eb04`. Los contratos adicionales
+son los aportados y verificados externamente por el usuario el 28/11/2026, no una
+consulta real realizada desde Codex. No se hicieron escrituras ni pruebas en producción.
 
-## Recorrido
+## Recorrido único
 
-1. Catálogo Ecomm-App → Ficha: editar y **Guardar borrador**.
-2. Canales → Ver Tiendanube → **Cargar producto en Tiendanube**.
-3. Revisar identidad y marcar la única confirmación de datos.
-4. **Previsualizar para Tiendanube**: comprobar contenido y campos omitidos.
-5. **Enviar a Tiendanube** y aceptar la confirmación: comprobar duplicados en
-   todo el catálogo remoto y crear una única variante con `published: false`.
-6. Consultar el resultado persistente, los IDs y el enlace al administrador.
-   Un resultado incierto/interrumpido exige inspección humana de la tienda;
-   nunca se reenvía automáticamente.
+Ficha → datos generales, fotos/videos y «Datos comerciales para Tiendanube» →
+consultar categorías/depósitos reales → elegir equivalencias → guardar borrador →
+Canales → Tiendanube → elegir crear oculto o actualizar destino registrado →
+seleccionar campos → revisar previsualización → confirmar.
 
-## Requisitos y campos
+Los datos exclusivos del canal se conservan en `fields.tiendanube` del mismo
+editor PostgreSQL, con versiones, CSRF e historial. No se cuentan como campos
+editoriales ni se agregan a los atributos comerciales. Clientes anteriores que
+omiten este objeto lo conservan al guardar con una versión válida. Sin tablas ni
+migraciones nuevas. Las opciones reales se cachean en CatalogSnapshot por tienda.
 
-| Dato | Tratamiento en esta corrección |
-| --- | --- |
-| Nombre guardado | Obligatorio; no se inventa desde una ficha vacía |
-| SKU único y Ecomm ID exacto | Obligatorios para la identidad KIKI |
-| Descripción, marca, SEO | Opcionales; se envían si están guardados |
-| EAN | Opcional, exclusivamente original API válido, sin contradicciones ni repetición entre variantes |
-| Presentación/cantidad | Se contrastan con la variante; el operador revisa su inclusión en el nombre |
-| Categoría/subcategoría | No se convierten nombres locales en IDs externos; preparación avanzada conservada |
-| Imágenes/videos | No se transfieren URLs sin un flujo de permisos y contrato nativo verificado; no bloquean esta creación básica |
-| Precio, stock, peso, dimensiones | No hay valores autorizados y vigentes en este contrato del editor; se omiten, sin ceros inventados |
+## Contratos implementados
 
-La ficha puede seguir en DRAFT. No exige IA, fuentes documentales, taxonomía ni
-aprobación de los 18 campos. No aprueba hechos, publica ni transfiere decisiones.
-Packs/combos, SKU repetidos y EAN compartidos permanecen bloqueados en este envío
-unitario: requieren resolver identidad, no marcarlos como unidades.
+- POST `/products`: nombre, descripción HTML escapada, marca, categorías reales,
+  tags, SEO (título ≤70, descripción ≤320), video externo autorizado, SKU y EAN
+  originales; siempre `published:false`, sin mezclar `visibility`.
+- PUT `/products/{id}`: únicamente campos elegidos; sin arrays variants/images.
+  Categorías vacías sólo con eliminación explícita guardada y seleccionada.
+- GET/PUT variante individual: SKU, barcode, precio, promoción, stock, peso kg,
+  dimensiones cm. Nunca se reemplaza la colección de variantes.
+- GET `/categories` y `/locations`, paginados y limitados: desplegables reales.
+  Con varios depósitos se exige el location_id consultado y se usa inventory_levels.
+- GET/POST imágenes: sólo recursos de la ficha con permiso vigente para ese Ecomm
+  ID, URL y presentación. Se añaden con alt y sin borrar las anteriores. El ID
+  remoto por URL impide volver a subir una copia cuyo src remoto fue transformado.
+- `video_url`: sólo un recurso VIDEO externo HTTPS autorizado. No hay carga nativa.
+- Visibilidad: al actualizar se conserva salvo selección explícita. Hacer visible
+  exige enviar antes precio positivo y stock positivo, con sus autorizaciones.
+- Handle/URL pública y eliminación de medios: no se editan; no se inventaron contratos.
 
-## Habilitación y primera prueba real (requiere autorización posterior)
+## Seguridad y resultados parciales
 
-- Revisar/merge/desplegar esta PR sólo con autorización; aquí no se hace.
-- Verificar las opciones **existentes** `KIKI_V2_ENABLED`,
-  `KIKI_V2_WRITES_ENABLED`, `KIKI_CHANNEL_WORKSPACE_ENABLED`,
-  `KIKI_TIENDANUBE_READ_ENABLED`, `KIKI_TIENDANUBE_WRITES_ENABLED` y la conexión
-  de la tienda correcta. No se habilitan ni cambian variables durante desarrollo.
-- La comprobación de conexión existente sólo demuestra lectura. No certifica
-  `write_products`: el administrador debe comprobar el alcance de la autorización
-  configurada. No inspeccionar/copiar tokens ni renovar OAuth automáticamente.
-- El cliente existente utiliza `/2025-03/{store}/products`. Esta red rechazó
-  acceder a la documentación oficial (`CONNECT 403`); las pruebas simuladas no
-  certifican contrato vigente, permisos efectivos ni requisitos particulares de
-  la tienda. Verificarlos antes de autorizar el primer POST auténtico, incluida
-  la aceptación de un producto oculto sin precio/stock y la ruta del administrador.
-- Mercedes selecciona **una unidad** auténtica, revisa sus datos y el contenido
-  omitido. Autorizar expresamente esa creación oculta, nunca una publicación.
-- Confirmar respuesta, ID remoto, visibilidad oculta y recuperación del registro.
-  Ante 401/403 no renovar credenciales; ante timeout/UNKNOWN/RUNNING consultar la
-  tienda y reconciliar el ID antes de cualquier nuevo intento.
+Precio/stock no se toman automáticamente del stock capturado, ni de Excel. Se
+exigen valores explícitos y fuente/autorización del responsable, confirmando que
+no los administra otra integración. Sin cero de precio ni stock infinito por
+defecto. La promoción debe ser positiva y menor que el precio de venta enviado.
 
-## Pruebas reproducibles
+Los destinos de actualización provienen de recibos exitosos/parciales con IDs de
+producto y variante de la misma tienda/Ecomm ID. Se revalidan contra el catálogo
+remoto antes de PUT; siguen bloqueados packs, SKU/EAN ambiguos y productos con
+varias variantes que afectarían otra presentación.
 
-Backend: `pytest -q tests/test_tiendanube_manual_submission.py
- tests/test_tiendanube_controlled_submission.py tests/test_tiendanube_connection.py
- tests/test_tiendanube_catalog_capture.py tests/test_ecomm_api_product_workspace.py`.
+Cada escritura tiene intención y resultado persistidos en TN_CONTROLLED. Se
+conservan IDs aun si luego falla stock o una imagen. PARTIAL informa lo completado
+y pendiente; UNKNOWN/RUNNING nunca se reintentan automáticamente. Después de un
+rechazo cierto puede prepararse una actualización humana de los campos pendientes;
+los resultados inciertos requieren conciliación antes de otra escritura.
 
-Playwright reutiliza el perfil privado PG18 `--stage4`: antes de iniciarlo,
-crear `.integration-runtime/api/tn-submission-mode` con `offline-hidden-only`.
-Sólo el bootstrap sintético instala el doble local; ejecutar
-`KIKI_TN_SUBMISSION_SCENARIO=offline-hidden-only npm run test:integration --
- tiendanube-manual-send.spec.ts` con la pasarela local existente y después retirar
-el archivo y los contenedores/volumen descartables. Sin red en contenedores.
+No cambian flags ni credenciales. `TIENDANUBE_ADMIN_DOMAIN` debe configurarse por
+separado como `kikimarket.mitiendanube.com` para esa tienda: el enlace se construye
+como `https://<dominio>/admin/products/<id>`. Sin hostname o para otra tienda se omite.
+
+## Próxima prueba autorizada
+
+Después de revisar/desplegar por separado: buscar Ecomm ID 9439204, verificar que
+el destino registrado sea 384303454 y su variante del recibo #7; completar y guardar
+la ficha; consultar categorías/depósitos reales con autorización de lectura;
+seleccionar «Actualizar», elegir sólo los campos acordados, comprobar que precio,
+stock y visibilidad estén desmarcados salvo autorización específica; previsualizar
+y confirmar una única vez. Revisar cada paso y el producto oculto mediante el enlace.
+No se ejecutó esta prueba ni se alteró su expediente desde Codex.

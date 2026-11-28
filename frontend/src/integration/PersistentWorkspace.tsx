@@ -5,6 +5,7 @@ import {
   environmentText,
 } from "./runtime";
 import { GenerationReadiness } from "./GenerationReadiness";
+import { TiendanubeProductFields } from "./TiendanubeProductFields";
 import { ChannelsPanel } from "./ChannelsPanel";
 import {
   useEffect,
@@ -33,7 +34,7 @@ import {
   cloneFields,
   confirmMonthlyReview,
   compatibleWithRow,
-  fieldKeys,
+  conflictingFieldKeys,
   getWorkspace,
   sameIdentity,
   saveWorkspace,
@@ -485,14 +486,7 @@ export function PersistentWorkspace({
                     </tr>
                   </thead>
                   <tbody>
-                    {fieldKeys
-                      .filter(
-                        (key) =>
-                          JSON.stringify(fields[key]) !==
-                            JSON.stringify(record.fields[key]) ||
-                          JSON.stringify(remote.fields[key]) !==
-                            JSON.stringify(record.fields[key]),
-                      )
+                    {conflictingFieldKeys(record.fields, fields, remote.fields)
                       .map((key) => (
                         <tr key={key}>
                           <th>{key}</th>
@@ -670,6 +664,7 @@ export function PersistentWorkspace({
                         : undefined
                     }
                   />
+                  <TiendanubeProductFields fields={fields} csrf={csrf} onChange={value => { setFields(previous => previous ? { ...previous, tiendanube: value } : previous); setMessage(""); }} />
                   <label className="i-editor-state">
                     Estado editorial
                     <select

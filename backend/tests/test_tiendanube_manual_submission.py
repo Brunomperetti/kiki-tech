@@ -15,7 +15,10 @@ from test_tiendanube_controlled_submission import settings, USER
 
 
 @pytest.fixture
-def case(tmp_path):
+def case(tmp_path, monkeypatch):
+    cfg = settings()
+    cfg.tiendanube_admin_domain = "tienda-sintetica.mitiendanube.com"
+    monkeypatch.setattr(service, "get_settings", lambda: cfg)
     engine = setup(tmp_path)
     with Session(engine) as db:
         row = db.scalar(select(CatalogSnapshot))

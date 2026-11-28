@@ -33,6 +33,7 @@ class Preview(BaseModel):
     target_variant_id: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,19}$")
     identity_checks: list[Literal["brand", "name", "presentation", "quantity", "pack", "barcode"]] = Field(min_length=6, max_length=6)
     reason: str = Field(min_length=20, max_length=600)
+    selected_fields: list[str] | None = Field(default=None, min_length=1, max_length=25)
 
 
 class Send(BaseModel):
@@ -55,7 +56,20 @@ def execute(db, operation):
 
 @router.get("")
 def listing(ecomm_id: str, db: Session = Depends(get_db), session=Depends(require_session)):
-    return {"items": list_submissions(db, ecomm_id), "external_writes_enabled": bool(get_settings().kiki_tiendanube_writes_enabled and get_settings().kiki_v2_writes_enabled and get_settings().kiki_tiendanube_read_enabled)}
+    from app.services.tiendanube_product_fields import linked_products
+    return {"linked_products": linked_products(db, str(get_settings().tiendanube_store_id), ecomm_id), "items": list_submissions(db, ecomm_id), "external_writes_enabled": bool(get_settings().kiki_tiendanube_writes_enabled and get_settings().kiki_v2_writes_enabled and get_settings().kiki_tiendanube_read_enabled)}
+
+
+@router.get("/options/current")
+def options_current(db: Session = Depends(get_db), session=Depends(require_session)):
+    from app.services.tiendanube_product_fields import option_snapshot
+    return execute(db, lambda: option_snapshot(db, str(get_settings().tiendanube_store_id)))
+
+
+@router.post("/options/refresh")
+def options_refresh(db: Session = Depends(get_db), session=Depends(require_csrf)):
+    from app.services.tiendanube_product_fields import refresh_options
+    return execute(db, lambda: refresh_options(db, get_settings()))
 
 
 @router.get("/{submission_id}")

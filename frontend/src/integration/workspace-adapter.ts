@@ -28,12 +28,20 @@ export const textFields = [
   "proposed_gtin",
   "note",
 ] as const;
-export const fieldKeys = [
+export const fieldKeys: readonly (keyof EcommEditableFields)[] = [
   ...textFields,
   "attributes",
   "media",
   "sources",
 ] as const;
+// Conflict comparison includes channel metadata; editorial coverage keeps fieldKeys.
+export function conflictingFieldKeys(base: EcommEditableFields, local: EcommEditableFields, remote: EcommEditableFields) {
+  return [...fieldKeys, "tiendanube" as const].filter(key =>
+    JSON.stringify(local[key]) !== JSON.stringify(base[key]) ||
+    JSON.stringify(remote[key]) !== JSON.stringify(base[key]),
+  );
+}
+
 export const stateLabels: Record<string, string> = {
   NOT_STARTED: "Sin editar",
   DRAFT: "Borrador",
@@ -79,7 +87,8 @@ function adapt(value: unknown, id: string): EcommApiProductEdit {
     data.version < 0 ||
     !(data.status in stateLabels) ||
     !fields ||
-    Object.keys(fields).sort().join() !== [...fieldKeys].sort().join() ||
+    Object.keys(fields).filter(k => k !== "tiendanube").sort().join() !== [...fieldKeys].sort().join() ||
+    (fields.tiendanube !== undefined && (!fields.tiendanube || typeof fields.tiendanube !== "object" || Array.isArray(fields.tiendanube) || Object.values(fields.tiendanube).some(v => typeof v !== "string" || v.length > 450))) ||
     textFields.some((key) => typeof fields[key] !== "string") ||
     !Array.isArray(fields.attributes) ||
     fields.attributes.some(

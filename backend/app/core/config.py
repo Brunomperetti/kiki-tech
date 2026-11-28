@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     ml_state_ttl_minutes: int = 10
     ml_snapshot_fresh_hours: int = 24
     tiendanube_store_id: str = ""
+    tiendanube_admin_domain: str = ""  # Explicit store-specific admin hostname, never inferred.
     tiendanube_access_token: SecretStr = SecretStr("")
     tiendanube_user_agent: str = "KIKI Tech 2.0"
     kiki_tiendanube_read_enabled: bool = False

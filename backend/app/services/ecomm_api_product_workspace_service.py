@@ -5,6 +5,7 @@ never historical XLSX. The proposed commercial fields are an INTERNAL OVERLAY:
 no Ecomm-App, Mercado Libre, Tiendanube, stock, or price writes.
 """
 from collections import Counter
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
@@ -52,9 +53,17 @@ def _https_url(url: str) -> bool:
 
 
 def _canonical_fields(fields: dict) -> dict:
-    if not isinstance(fields, dict) or any(key not in FIELDS for key in fields):
+    if not isinstance(fields, dict) or any(key not in (*FIELDS, "tiendanube") for key in fields):
         raise ValueError("Los campos de la ficha no son válidos.")
     normalized = blank_fields()
+    if "tiendanube" in fields:
+        channel = fields["tiendanube"]
+        allowed = {"price", "promotional_price", "stock", "weight", "width", "height", "depth", "categories", "clear_categories", "tags", "visibility", "price_authority", "stock_authority", "location_id"}
+        if (not isinstance(channel, dict) or set(channel) - allowed
+                or any(not isinstance(v, str) or len(v) > 450 for v in channel.values())):
+            raise ValueError("Los datos de Tiendanube no son válidos")
+        normalized["tiendanube"] = {key: value.strip() for key, value in channel.items() if value.strip()}
+
     for key in TEXT_LIMITS:
         value = fields.get(key, "")
         if not isinstance(value, str):
@@ -396,6 +405,10 @@ class EcommApiProductWorkspace:
                 from .documental.channel_readiness_guard import require_primary_evidence
 
                 require_primary_evidence(self.db, session, ecomm_id, normalized)
+        # Older clients do not know channel metadata: preserve it on a valid
+        # versioned save. An explicit object (including {}) edits/clears it.
+        if edit and "tiendanube" not in fields and "tiendanube" in (edit.fields or {}):
+            normalized["tiendanube"] = deepcopy(edit.fields["tiendanube"])
         if edit and edit.fields == normalized and edit.status == status:
             return self._serialize(edit, source)
 
@@ -408,8 +421,8 @@ class EcommApiProductWorkspace:
             "previous_status": previous_status,
             "new_status": status,
             "changes": {
-                key: {"before": previous.get(key, ""), "after": normalized[key]}
-                for key in FIELDS if previous.get(key, "") != normalized[key]
+                key: {"before": previous.get(key, ""), "after": normalized.get(key, "")}
+                for key in (*FIELDS, "tiendanube") if previous.get(key, "") != normalized.get(key, "")
             },
             "source": STAGE_SOURCE,
             "external_writes": False,

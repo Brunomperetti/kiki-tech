@@ -16,8 +16,22 @@ async function open(page: Page, id: string) {
   await page.locator("#integration-search").fill(id);
   await page.getByRole("button", { name: "Buscar", exact: true }).click();
   await page.locator(`[data-ecomm-id="${id}"]`).getByRole("button", { name: "Ver ficha", exact: true }).click();
+  if (["9104007", "9104008"].includes(id)) {
+    await page.locator("summary").filter({ hasText: "Datos comerciales para Tiendanube" }).click();
+    await page.getByRole("button", { name: "Consultar categorías y depósitos reales de Tiendanube", exact: true }).click();
+    await expect(page.getByLabel("Categoría Tiendanube", { exact: true }).locator('option[value="10"]')).toBeAttached();
+    await page.getByLabel("Categoría Tiendanube", { exact: true }).selectOption("10");
+    await page.getByLabel("Subcategoría Tiendanube", { exact: true }).selectOption("11");
+    await page.getByLabel("Depósito autorizado para stock", { exact: true }).selectOption("loc-b");
+    await page.getByLabel("Precio de venta autorizado", { exact: true }).fill("1500.00");
+    await page.getByLabel("Fuente y autorización de precios (quién los administra; mínimo 20 caracteres)", { exact: true }).fill("PRUEBA: responsable comercial autoriza; ninguna otra integración administra estos precios.");
+    await page.getByLabel("Stock autorizado (cantidad entera, sin stock infinito)", { exact: true }).fill("12");
+    await page.getByLabel("Fuente y autorización del stock (quién lo administra; mínimo 20 caracteres)", { exact: true }).fill("PRUEBA: responsable del depósito B autoriza; ninguna otra integración administra este stock.");
+    await page.getByLabel("Peso en kg", { exact: true }).fill("0.500");
+  }
   // Use the actual editor and PostgreSQL, with optional SEO empty deliberately.
   await page.getByLabel("Título completo", { exact: true }).fill(`Semillas sintéticas E4 ${Number(id) - 9104000} 250 g`);
+  await page.getByLabel("Descripción larga", { exact: true }).fill("Descripción comercial sintética revisada manualmente.");
   await page.getByLabel("Título SEO", { exact: true }).fill("");
   const saved = page.waitForResponse(r => r.url().endsWith(`/workspace/${id}`) && r.request().method() === "POST");
   await page.getByRole("button", { name: "Guardar borrador", exact: true }).click();
@@ -27,6 +41,10 @@ async function open(page: Page, id: string) {
   const panel = page.getByRole("region", { name: "Envíos controlados a Tiendanube", exact: true });
   await panel.getByRole("button", { name: "Cargar producto en Tiendanube", exact: true }).click();
   await panel.getByRole("checkbox", { name: /Revisé nombre, marca/ }).check();
+  if (["9104007", "9104008"].includes(id)) {
+    await panel.getByRole("checkbox", { name: "Precio autorizado", exact: true }).check();
+    await panel.getByRole("checkbox", { name: "Stock autorizado", exact: true }).check();
+  }
   const pending = page.waitForResponse(r => r.url().endsWith(base + "/preview") && r.request().method() === "POST");
   await panel.getByRole("button", { name: "Previsualizar para Tiendanube", exact: true }).click();
   const response = await pending;
@@ -60,6 +78,10 @@ test("guardar, previsualizar, confirmar creación oculta y recuperar resultado s
   const receipt = await response.json();
   expect(receipt.state).toBe("SUCCEEDED");
   expect(receipt.target_product_id).toMatch(/^5\d+/);
+  expect(receipt.field_plan.product.categories).toEqual([10, 11]);
+  expect(receipt.field_plan.variant.price).toBe("1500.00");
+  expect(receipt.field_plan.variant.inventory_levels).toEqual([{ location_id: "loc-b", stock: 12 }]);
+  expect(receipt.steps.map((step: {kind: string}) => step.kind)).toEqual(["create", "variant"]);
   await expect(panel.getByRole("link", { name: "Revisar producto en Tiendanube" })).toHaveAttribute("href", receipt.product_admin_url);
   expect((await read(page, `/api/ecomm-app/workspace/${id}`)).history).toEqual(before.history);
   await panel.scrollIntoViewIfNeeded();
@@ -68,6 +90,27 @@ test("guardar, previsualizar, confirmar creación oculta y recuperar resultado s
   await page.getByRole("button", { name: "Ver Tiendanube", exact: true }).click();
   await page.getByRole("button", { name: "Cargar producto en Tiendanube", exact: true }).click();
   await expect(page.getByRole("region", { name: "Envíos controlados a Tiendanube" })).toContainText("Contenido enviado con confirmación");
+  const current = page.getByRole("region", { name: "Envíos controlados a Tiendanube", exact: true });
+  await current.getByLabel("Operación", { exact: true }).selectOption("UPDATE_CONTENT");
+  await expect(current.getByLabel("Producto creado previamente desde KIKI", { exact: true })).toHaveValue(receipt.target_product_id);
+  const chooser = current.getByRole("group", { name: "Campos que serán enviados", exact: true });
+  for (const checkbox of await chooser.getByRole("checkbox").all()) await checkbox.uncheck();
+  await chooser.getByRole("checkbox", { name: "Descripción", exact: true }).check();
+  await current.getByRole("checkbox", { name: /Revisé nombre, marca/ }).check();
+  const updatedPreview = page.waitForResponse(r => r.url().endsWith(base + "/preview") && r.request().method() === "POST");
+  await current.getByRole("button", { name: "Previsualizar para Tiendanube", exact: true }).click();
+  const updateResponse = await updatedPreview;
+  expect(updateResponse.status(), await updateResponse.text()).toBe(200);
+  const update = await updateResponse.json();
+  expect(Object.keys(update.field_plan.product)).toEqual(["description"]);
+  expect(update.field_plan.variant).toEqual({});
+  page.once("dialog", dialog => dialog.accept());
+  const updated = page.waitForResponse(r => r.url().endsWith(`${base}/${update.id}/send`));
+  await current.getByRole("button", { name: "Confirmar actualización de contenido", exact: true }).click();
+  const updateReceipt = await (await updated).json();
+  expect(updateReceipt.state).toBe("SUCCEEDED");
+  expect(updateReceipt.target_product_id).toBe(receipt.target_product_id);
+  expect(updateReceipt.steps.map((step: {kind: string}) => step.kind)).toEqual(["product"]);
 });
 
 for (const scenario of ["duplicate", "timeout"] as const) test(`${scenario}: bloqueo o resultado incierto, nunca reenvío automático`, async ({ page }, info) => {

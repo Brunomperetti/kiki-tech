@@ -4,7 +4,7 @@ from typing import Literal, Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Header
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import model_serializer, BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from ...core.security import require_csrf, require_session
@@ -56,6 +56,15 @@ class CommercialSource(BaseModel):
 
 class EditableFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    tiendanube: dict[str, str] | None = Field(default=None, max_length=14)
+
+    @model_serializer(mode="wrap")
+    def omit_absent_channel_metadata(self, handler):
+        values = handler(self)
+        if values.get("tiendanube") is None:
+            values.pop("tiendanube", None)
+        return values
+
     brand: str = Field(default="", max_length=120)
     manufacturer: str = Field(default="", max_length=120)
     title: str = Field(default="", max_length=180)
