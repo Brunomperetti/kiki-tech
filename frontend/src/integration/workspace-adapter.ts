@@ -34,6 +34,14 @@ export const fieldKeys: readonly (keyof EcommEditableFields)[] = [
   "media",
   "sources",
 ] as const;
+// Conflict comparison includes channel metadata; editorial coverage keeps fieldKeys.
+export function conflictingFieldKeys(base: EcommEditableFields, local: EcommEditableFields, remote: EcommEditableFields) {
+  return [...fieldKeys, "tiendanube" as const].filter(key =>
+    JSON.stringify(local[key]) !== JSON.stringify(base[key]) ||
+    JSON.stringify(remote[key]) !== JSON.stringify(base[key]),
+  );
+}
+
 export const stateLabels: Record<string, string> = {
   NOT_STARTED: "Sin editar",
   DRAFT: "Borrador",

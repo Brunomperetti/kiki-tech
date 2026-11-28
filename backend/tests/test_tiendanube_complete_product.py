@@ -393,3 +393,52 @@ def test_actual_editor_api_dto_accepts_channel_metadata_and_keeps_legacy_proposa
     extended = SaveProductEdit(expected_version=1, status="DRAFT", fields={"title": "Prueba", "tiendanube": {"weight": "0.500"}})
     assert extended.fields.model_dump()["tiendanube"] == {"weight": "0.500"}
     assert extended.model_dump()["fields"]["tiendanube"] == {"weight": "0.500"}
+
+
+def test_confirmed_partial_image_recovery_skips_sent_assets_across_repeated_equal_plans(case, monkeypatch):
+    images = [{"src": f"https://licensed.example.com/{n}.jpg", "position": n, "seo": {"es": {"alt": f"Foto {n}"}}} for n in (1, 2, 3)]
+    monkeypatch.setattr(fields, "media_plan", lambda _db, _actor, _item, selected: (images, None, [{"synthetic_permission": True}]) if "images" in selected else ([], None, []))
+    provider = Provider()
+    with Session(case) as db:
+        assert send(db, prepare(db, ["name"]), provider)["state"] == "SUCCEEDED"
+        provider.failure = lambda method, path: path.endswith("/images") and len(provider.images) == 1
+        first = send(db, prepare(db, ["images"], target="876"), provider)
+        assert first["state"] == "PARTIAL" and len(provider.images) == 1
+        # Same image-only field plan, explicitly confirmed again. First CDN
+        # image is recognized by its persisted remote ID, not its changed src.
+        provider.failure = lambda method, path: path.endswith("/images") and len(provider.images) == 2
+        second = send(db, prepare(db, ["images"], target="876"), provider)
+        assert second["state"] == "PARTIAL" and len(provider.images) == 2
+        assert [s["state"] for s in second["steps"]] == ["SKIPPED_ALREADY_PRESENT", "SUCCEEDED", "FAILED"]
+        provider.failure = None
+        recovered = send(db, prepare(db, ["images"], target="876"), provider)
+        assert recovered["state"] == "SUCCEEDED" and len(provider.images) == 3
+        assert [s["state"] for s in recovered["steps"]] == ["SKIPPED_ALREADY_PRESENT", "SKIPPED_ALREADY_PRESENT", "SUCCEEDED"]
+        assert recovered["pending_operations"] == []
+        calls = len(provider.calls)
+        assert send(db, recovered, provider)["state"] == "SUCCEEDED" and len(provider.calls) == calls
+
+
+@pytest.mark.parametrize("uncertain_state", ["UNKNOWN", "RUNNING", "SENDING"])
+def test_uncertain_images_remain_blocked_even_when_other_images_were_successful(case, monkeypatch, uncertain_state):
+    images = [{"src": f"https://licensed.example.com/{n}.jpg", "position": n, "seo": {"es": {"alt": f"Foto {n}"}}} for n in (1, 2)]
+    monkeypatch.setattr(fields, "media_plan", lambda _db, _actor, _item, selected: (images, None, [{"synthetic_permission": True}]) if "images" in selected else ([], None, []))
+    provider = Provider()
+    with Session(case) as db:
+        assert send(db, prepare(db, ["name"]), provider)["state"] == "SUCCEEDED"
+        provider.failure = lambda method, path: path.endswith("/images") and len(provider.images) == 1
+        partial = send(db, prepare(db, ["images"], target="876"), provider)
+        row = db.get(ImportJobRecord, partial["id"])
+        data = deepcopy(row.diagnostics)
+        data["steps"][-1]["state"] = "SENDING" if uncertain_state == "RUNNING" else uncertain_state
+        row.unknown_columns = data
+        row.status = "PARTIAL" if uncertain_state == "SENDING" else uncertain_state
+        db.commit()
+        if uncertain_state == "SENDING":
+            # Changing the plan must not bypass an unresolved write intent.
+            images.append({"src": "https://licensed.example.com/3.jpg", "position": 3, "seo": {"es": {"alt": "Foto 3"}}})
+        retry = prepare(db, ["images"], target="876")
+        calls = len(provider.calls)
+        with pytest.raises(ValueError, match="envío previo"):
+            send(db, retry, provider)
+        assert len(provider.calls) == calls and len(provider.images) == 1

@@ -34,7 +34,7 @@ import {
   cloneFields,
   confirmMonthlyReview,
   compatibleWithRow,
-  fieldKeys,
+  conflictingFieldKeys,
   getWorkspace,
   sameIdentity,
   saveWorkspace,
@@ -486,14 +486,7 @@ export function PersistentWorkspace({
                     </tr>
                   </thead>
                   <tbody>
-                    {fieldKeys
-                      .filter(
-                        (key) =>
-                          JSON.stringify(fields[key]) !==
-                            JSON.stringify(record.fields[key]) ||
-                          JSON.stringify(remote.fields[key]) !==
-                            JSON.stringify(record.fields[key]),
-                      )
+                    {conflictingFieldKeys(record.fields, fields, remote.fields)
                       .map((key) => (
                         <tr key={key}>
                           <th>{key}</th>

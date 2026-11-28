@@ -413,6 +413,20 @@ def _finish(db, ident, status, *, error_code=None, response=None, calls=0):
     return get_submission(db, ident)
 
 
+def _confirmed_image_recovery(previous, audit):
+    """A new human-confirmed image-only update, never replay an uncertain write."""
+    data = previous.diagnostics
+    steps = data.get("steps", [])
+    return (previous.status == "PARTIAL" and audit["operation"] == "UPDATE_CONTENT"
+            and audit.get("selected_fields") == ["images"]
+            and data.get("ecomm_id") == audit["ecomm_id"]
+            and data.get("target_product_id") == audit.get("target_product_id")
+            and data.get("target_variant_id") == audit.get("target_variant_id")
+            and any(s.get("kind") == "image" and s.get("state") == "FAILED" for s in steps)
+            and all(s.get("state") in {"SUCCEEDED", "SKIPPED_ALREADY_PRESENT", "FAILED"} for s in steps)
+            and all(s.get("kind") == "image" for s in steps if s.get("state") == "FAILED"))
+
+
 def send_submission(db, session, settings, ident, *, expected_revision,
                     expected_preview_fingerprint, confirm, transport=None):
     actor = _actor(session)
@@ -451,7 +465,9 @@ def send_submission(db, session, settings, ident, *, expected_revision,
         if (same_variant or same_target) and (previous.status not in {"SUCCEEDED", "PARTIAL"}
                 or audit["operation"] == "CREATE_HIDDEN"
                 or data["ecomm_id"] != audit["ecomm_id"]
-                or data.get("field_plan", data["payload"]) == audit.get("field_plan", audit["payload"])):
+                or (previous.status == "PARTIAL" and any(s.get("state") not in {"SUCCEEDED", "SKIPPED_ALREADY_PRESENT", "FAILED"} for s in data.get("steps", [])))
+                or (data.get("field_plan", data["payload"]) == audit.get("field_plan", audit["payload"])
+                    and not _confirmed_image_recovery(previous, audit))):
             raise ValueError("Existe un envío previo para esta identidad o destino; reconciliá su resultado sin repetirlo")
     client = TiendanubeClient(store, settings.tiendanube_access_token.get_secret_value(),
                              user_agent=settings.tiendanube_user_agent, writes_enabled=True,
