@@ -442,3 +442,36 @@ def test_uncertain_images_remain_blocked_even_when_other_images_were_successful(
         with pytest.raises(ValueError, match="envío previo"):
             send(db, retry, provider)
         assert len(provider.calls) == calls and len(provider.images) == 1
+
+def test_locations_documented_get_and_localized_names():
+    from urllib.parse import urlsplit
+    from app.integrations.tiendanube.client import TiendanubeClient
+
+    def transport(method, url, **kwargs):
+        parsed = urlsplit(url)
+        assert method == "GET"
+        if parsed.path.endswith("/locations"):
+            assert parsed.query == ""
+            return [{"id": "01HTMFDH09VC6E2Q8KGTGP44D3", "name": {"es_AR": "Depósito central"}}]
+        assert parsed.path.endswith("/categories")
+        return deepcopy(CATEGORIES)
+
+    client = TiendanubeClient("123", "synthetic-token", user_agent="test", transport=transport)
+    result = fields.read_options(client)
+    assert result["locations"] == [{"id": "01HTMFDH09VC6E2Q8KGTGP44D3", "name": "Depósito central"}]
+    assert result["locations_error"] is None
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 429, 502])
+def test_locations_error_retains_categories_and_blocks_stock(status):
+    class Client:
+        def list_resource(self, resource):
+            if resource == "locations":
+                raise TiendanubeError(status)
+            return deepcopy(CATEGORIES)
+
+    result = fields.read_options(Client())
+    assert len(result["categories"]) == 2
+    assert result["locations"] == []
+    assert f"HTTP {status}" in result["locations_error"]
+    assert "Stock bloqueado" in result["locations_error"]
