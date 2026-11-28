@@ -174,6 +174,14 @@ class TiendanubeClient:
     def list_resource(self, resource):
         if resource not in {"categories", "locations"}:
             raise ValueError("Recurso de opciones inválido")
+        # Location API documents a single GET /locations returning all locations.
+        if resource == "locations":
+            result = self._get("/locations")
+            if (not isinstance(result, list) or len(result) >= 100
+                    or any(not isinstance(row, dict) for row in result)
+                    or len(json.dumps(result, ensure_ascii=False).encode()) > 4 * 1024 * 1024):
+                raise TiendanubeError(502)
+            return result
         rows, size = [], 0
         started = monotonic()
         for page in range(1, 21):
