@@ -1,0 +1,40 @@
+/* Scoped Tiendanube layout; do not change general workspace inputs. */
+.tn-commercial-form, .tn-submission-form { min-width: 0; }
+.tn-commercial-form > summary { cursor: pointer; font-weight: 600; }
+.tn-commercial-form .tn-form-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 14px 16px; margin: 12px 0; align-items: start;
+}
+.tn-commercial-form .tn-wide { grid-column: 1 / -1; }
+.tn-commercial-form label:not(.tn-check),
+.tn-submission-form > label {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  min-width: 0; font-weight: 500; line-height: 1.45;
+}
+.tn-commercial-form > label:not(.tn-check), .tn-submission-form > label { margin: 12px 0; }
+.tn-commercial-form label input:not([type="checkbox"]),
+.tn-commercial-form label select, .tn-submission-form > label select {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 40px;
+  font: inherit; padding: 8px 10px; border: 1px solid #cedbd3;
+  border-radius: 6px; background: #fff; color: #214a3b;
+}
+.tn-commercial-form .tn-check, .tn-submission-form fieldset .tn-check {
+  display: flex; flex-direction: row; align-items: flex-start; justify-content: flex-start;
+  gap: 9px; min-width: 0; margin: 0; line-height: 1.5; cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.tn-commercial-form > .tn-check { margin: 12px 0; }
+.tn-commercial-form .tn-check input[type="checkbox"],
+.tn-submission-form fieldset .tn-check input[type="checkbox"] {
+  box-sizing: border-box; width: 17px; height: 17px; min-width: 17px;
+  min-height: 17px; flex: 0 0 17px; margin: 2px 0 0; padding: 0;
+  accent-color: #285744; appearance: auto;
+}
+.tn-submission-form fieldset { min-width: 0; margin: 14px 0; padding: 12px; border-radius: 8px; }
+.tn-submission-form fieldset.tn-choice-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px 18px; align-items: start;
+}
+.tn-submission-form fieldset legend { font-weight: 600; padding: 0 6px; }
+.tn-submission-form .tn-check:has(input:disabled) { cursor: default; opacity: .7; }
+.tn-commercial-form p[role="status"], .tn-commercial-form p[role="alert"] { overflow-wrap: anywhere; }
