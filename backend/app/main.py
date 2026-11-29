@@ -59,6 +59,9 @@ def create_app(settings=None) -> FastAPI:
     application.include_router(reconciliation_review_router)
     application.include_router(duplicate_review_router)
     application.include_router(ecomm_app_router)
+    # Literal workspace operations must precede /workspace/{ecomm_id}.
+    from .api.routes.commercial_flow import router as commercial_flow_router
+    application.include_router(commercial_flow_router)
     application.include_router(ecomm_api_workspace_router)
     from .api.routes.v2 import router as v2_router, guard_request
     from .database.session import SessionLocal

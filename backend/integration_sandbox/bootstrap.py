@@ -76,7 +76,11 @@ def create_sandbox_app(*, autonomous=False, connections=False, production_compat
     application.include_router(hileret_router)
     # Same contract and service; sandbox-only preconditions precede the old route.
     # Production router, DTO and service remain untouched.
-    application.router.routes[0:0] = editor_router.routes
+    # Keep literal commercial/workspace operations before the sandbox editor's
+    # dynamic variant path, while retaining its priority over the shared editor.
+    index = next(i for i, route in enumerate(application.router.routes)
+                 if getattr(route, "path", None) == "/api/ecomm-app/workspace/{ecomm_id}")
+    application.router.routes[index:index] = editor_router.routes
     if stage3:
         from .stage3_fixtures import install_routes
         install_routes(application)

@@ -484,6 +484,10 @@ class SourceIntakeQueue:
             return self._update(job, rows, "RECOVERED")
         if any(x["state"] == "RUNNING" for x in rows):
             raise ValueError("Ya existe un paso de captura ejecutándose.")
+        if (rows[0].get("automation", {}).get("commercial_flow") or {}).get("schema") == 1:
+            from app.services.commercial_flow import CommercialFlow
+            if CommercialFlow.paused(job):
+                raise ValueError("El lote comercial está pausado; no se consultó ningún proveedor")
         selected = next((r for r in rows if r["state"] == "PENDING"), None)
         if not selected:
             return self._serialize(job)

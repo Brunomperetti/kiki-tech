@@ -1,0 +1,445 @@
+"""Central commercial workflow; same authentication, CSRF, services and ledger."""
+
+from typing import Annotated, Literal
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
+from app.core.security import require_csrf, require_session
+from app.core.config import get_settings
+from app.database.session import get_db
+from app.services.commercial_flow import CommercialFlow
+from app.services.documental.contracts import BatchFactApproval
+from .commercial_exports import enabled, execute as existing_execute
+
+
+def execute(db, action):
+    try:
+        return existing_execute(db, action)
+    except PermissionError as exc:
+        db.rollback()
+        raise HTTPException(403, str(exc)) from None
+
+
+router = APIRouter(
+    prefix="/api/ecomm-app/workspace/commercial-flow",
+    tags=["commercial-flow"],
+    dependencies=[Depends(enabled)],
+)
+
+
+def require_operator(session=Depends(require_csrf)):
+    if not get_settings().kiki_v2_writes_enabled:
+        raise HTTPException(
+            403,
+            "La preparación y revisión comercial requieren escrituras internas habilitadas",
+        )
+    return session
+
+
+VariantId = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,19}$")]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Create(Strict):
+    request_key: UUID
+    ecomm_ids: list[VariantId] = Field(min_length=1, max_length=20)
+    confirm: Literal[True]
+    background: bool = True
+
+
+class Step(Strict):
+    expected_revision: int = Field(ge=1)
+    confirm: Literal[True]
+
+
+@router.get("")
+def listing(db: Session = Depends(get_db), session=Depends(require_session)):
+    return execute(db, lambda: CommercialFlow(db, session).listing())
+
+
+@router.post("")
+def create(
+    body: Create, db: Session = Depends(get_db), session=Depends(require_operator)
+):
+    return execute(
+        db,
+        lambda: CommercialFlow(db, session).create(
+            str(body.request_key), body.ecomm_ids, background=body.background
+        ),
+    )
+
+
+@router.get("/{job_id}")
+def detail(
+    job_id: UUID, db: Session = Depends(get_db), session=Depends(require_session)
+):
+    return execute(db, lambda: CommercialFlow(db, session).detail(str(job_id)))
+
+
+@router.get("/{job_id}/review")
+def review(
+    job_id: UUID, db: Session = Depends(get_db), session=Depends(require_session)
+):
+    return execute(db, lambda: CommercialFlow(db, session).inspect(str(job_id)))
+
+
+@router.post("/{job_id}/control/{action}")
+def control(
+    job_id: UUID,
+    action: Literal["pause", "resume", "step", "recover", "proposals", "dispatch"],
+    body: Step,
+    db: Session = Depends(get_db),
+    session=Depends(require_operator),
+):
+    def run():
+        flow = CommercialFlow(db, session)
+        if action == "dispatch":
+            job = flow.job(str(job_id))
+            if job.revision != body.expected_revision:
+                raise ValueError(
+                    "Cambió el lote; actualizá antes de continuar envíos confirmados"
+                )
+            flow.dispatch_next(str(job_id))
+            return flow.detail(str(job_id))
+        if action == "step":
+            return flow.step(str(job_id), body.expected_revision)
+        if action == "recover":
+            flow.job(str(job_id))
+            flow.service.queue.recover(str(job_id), body.expected_revision)
+            return flow.detail(str(job_id))
+        if action == "proposals":
+            flow.job(str(job_id))
+            flow.service.prepare_proposals(str(job_id), body.expected_revision)
+            return flow.detail(str(job_id))
+        return flow.control(str(job_id), body.expected_revision, action)
+
+    return execute(db, run)
+
+
+class Source(Strict):
+    ecomm_id: VariantId
+    document_id: str = Field(pattern=r"^local-[a-f0-9]{32}$")
+    document_version: int = Field(ge=1)
+    reason: str = Field(min_length=20, max_length=600)
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/source-review")
+def source(
+    job_id: UUID,
+    body: Source,
+    db: Session = Depends(get_db),
+    session=Depends(require_operator),
+):
+    return execute(
+        db,
+        lambda: CommercialFlow(db, session).review_source(
+            str(job_id),
+            body.ecomm_id,
+            body.document_id,
+            body.document_version,
+            body.reason,
+        ),
+    )
+
+
+class FactDecisions(Strict):
+    ecomm_id: str = Field(min_length=1, max_length=120)
+    expected_version: int = Field(ge=0)
+    document_id: str = Field(min_length=1, max_length=80)
+    document_version: int = Field(ge=1)
+    facts: list[BatchFactApproval] = Field(min_length=1, max_length=20)
+
+
+class Facts(Strict):
+    decisions: list[FactDecisions] = Field(min_length=1, max_length=20)
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/facts-review")
+def facts(
+    job_id: UUID,
+    body: Facts,
+    db: Session = Depends(get_db),
+    session=Depends(require_operator),
+):
+    return execute(
+        db,
+        lambda: CommercialFlow(db, session).review_facts(
+            str(job_id), [row.model_dump() for row in body.decisions]
+        ),
+    )
+
+
+class SendChoice(Strict):
+    ecomm_id: VariantId
+    selected_fields: list[str] = Field(min_length=1, max_length=25)
+    reason: str = Field(min_length=20, max_length=600)
+
+
+class PreviewSends(Strict):
+    request_key: UUID
+    items: list[SendChoice] = Field(min_length=1, max_length=20)
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/sends/preview")
+def preview_sends(
+    job_id: UUID,
+    body: PreviewSends,
+    db: Session = Depends(get_db),
+    session=Depends(require_operator),
+):
+    return execute(
+        db,
+        lambda: CommercialFlow(db, session).prepare_sends(
+            str(job_id), str(body.request_key), [r.model_dump() for r in body.items]
+        ),
+    )
+
+
+class SendBatch(Strict):
+    receipt_ids: list[int] = Field(min_length=1, max_length=20)
+    expected_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/sends/confirm")
+def send_batch(
+    job_id: UUID,
+    body: SendBatch,
+    db: Session = Depends(get_db),
+    session=Depends(require_operator),
+):
+    return execute(
+        db,
+        lambda: CommercialFlow(db, session).send_batch(
+            str(job_id), body.expected_fingerprint, body.receipt_ids
+        ),
+    )
+
+
+class Link(Strict):
+    product_id: VariantId
+    variant_id: VariantId
+    expected_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    checks: list[str] = Field(min_length=6, max_length=6)
+    reason: str = Field(min_length=20, max_length=600)
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/link/{ecomm_id}")
+def link(
+    job_id: UUID,
+    ecomm_id: str,
+    body: Link,
+    db: Session = Depends(get_db),
+    session=Depends(require_operator),
+):
+    from app.services.tiendanube_native_link import approve_link
+
+    def run():
+        flow = CommercialFlow(db, session)
+        if ecomm_id not in [r["ecomm_id"] for r in flow.job(str(job_id)).items]:
+            raise ValueError("Variante fuera del lote")
+        return approve_link(
+            db,
+            session,
+            get_settings(),
+            ecomm_id,
+            body.product_id,
+            body.variant_id,
+            body.expected_fingerprint,
+            body.checks,
+            body.reason,
+        )
+
+    return execute(db, run)
+
+
+@router.post("/{job_id}/channel-read/{ecomm_id}")
+def channel_read(
+    job_id: UUID,
+    ecomm_id: str,
+    db: Session = Depends(get_db),
+    session=Depends(require_operator),
+):
+    from app.services.tiendanube_native_link import capture_product_detail
+
+    def run():
+        flow = CommercialFlow(db, session)
+        if ecomm_id not in [r["ecomm_id"] for r in flow.job(str(job_id)).items]:
+            raise ValueError("Variante fuera del lote")
+        return capture_product_detail(db, session, get_settings(), ecomm_id)
+
+    return execute(db, run)
+
+
+class Categories(Strict):
+    expected_version: int = Field(ge=0)
+    category_ids: list[int] = Field(min_length=1, max_length=2)
+    update_editorial_labels: bool = False
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/categories/{ecomm_id}")
+def categories(
+    job_id: UUID,
+    ecomm_id: str,
+    body: Categories,
+    db: Session = Depends(get_db),
+    session=Depends(require_operator),
+):
+    from copy import deepcopy
+    from app.services.tiendanube_product_fields import option_snapshot
+    from app.services.ecomm_api_product_workspace_service import (
+        EcommApiProductWorkspace,
+    )
+
+    def run():
+        flow = CommercialFlow(db, session)
+        if ecomm_id not in [r["ecomm_id"] for r in flow.job(str(job_id)).items]:
+            raise ValueError("Variante fuera del lote")
+        options = option_snapshot(db, str(get_settings().tiendanube_store_id))
+        selected = [
+            next((r for r in options["categories"] if r["id"] == ident), None)
+            for ident in body.category_ids
+        ]
+        if any(r is None for r in selected) or len(set(body.category_ids)) != len(
+            body.category_ids
+        ):
+            raise ValueError(
+                "Seleccioná categorías reales consultadas sin repeticiones"
+            )
+        if len(selected) == 2 and selected[1]["parent"] != selected[0]["id"]:
+            raise ValueError("La subcategoría no pertenece a la categoría seleccionada")
+        editor = EcommApiProductWorkspace(db)
+        current = editor.get(ecomm_id, session=session)
+        values = deepcopy(current["fields"])
+        values["tiendanube"] = {
+            **values.get("tiendanube", {}),
+            "categories": ",".join(str(i) for i in body.category_ids),
+        }
+        if body.update_editorial_labels:
+            values["category"] = selected[0]["name"]
+            values["subcategory"] = selected[1]["name"] if len(selected) == 2 else ""
+        return editor.save(
+            ecomm_id, values, "DRAFT", body.expected_version, session=session
+        )
+
+    return execute(db, run)
+
+
+class ResourceReview(Strict):
+    ecomm_id: VariantId
+    expected_dossier_version: int = Field(ge=0)
+    expected_workspace_version: int = Field(ge=0)
+    document_id: str = Field(pattern=r"^local-[a-f0-9]{32}$")
+    document_version: int = Field(ge=1)
+    media_url: str = Field(max_length=1000)
+    media_kind: Literal["IMAGE", "VIDEO"]
+    source_url: str = Field(max_length=1000)
+    location: str = Field(max_length=200)
+    quote: str = Field(min_length=30, max_length=1500)
+    reason: str = Field(min_length=25, max_length=600)
+    decision: Literal["APPROVED", "REJECTED", "REVOKED"]
+    licence_basis: Literal["OWNER_AUTHORIZATION", "DOCUMENTED_LICENSE"]
+    valid_until: str | None = Field(default=None, max_length=40)
+
+
+class MediaReviews(Strict):
+    items: list[ResourceReview] = Field(min_length=1, max_length=20)
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/media-review")
+def media_review(
+    job_id: UUID,
+    body: MediaReviews,
+    db: Session = Depends(get_db),
+    session=Depends(require_operator),
+):
+    from app.services.documental.research import Research
+    from app.services.documental.media_rights import review_media_rights
+    from app.services.editorial_batches.context import AtomicSession
+    from app.services.ecomm_api_product_workspace_service import (
+        EcommApiProductWorkspace,
+    )
+
+    def run():
+        flow = CommercialFlow(db, session)
+        ids = {r["ecomm_id"] for r in flow.job(str(job_id)).items}
+        research = Research(AtomicSession(db), session)
+        initial = {}
+        if len({(r.ecomm_id, r.media_url, r.media_kind) for r in body.items}) != len(
+            body.items
+        ):
+            raise ValueError(
+                "No se puede revisar dos veces el mismo recurso en una solicitud"
+            )
+        for item in body.items:
+            if item.ecomm_id not in ids:
+                raise ValueError("Recurso fuera del lote")
+            if item.ecomm_id not in initial:
+                case = research.dossier(item.ecomm_id)
+                edit = EcommApiProductWorkspace(db).get(item.ecomm_id, session=session)
+                initial[item.ecomm_id] = (case.version, edit)
+            version, edit = initial[item.ecomm_id]
+            if (
+                version != item.expected_dossier_version
+                or edit["version"] != item.expected_workspace_version
+            ):
+                raise ValueError(
+                    "Cambió la ficha o el expediente antes de revisar recursos"
+                )
+        results = []
+        for item in body.items:
+            _, edit = initial[item.ecomm_id]
+            resource = next(
+                (
+                    r
+                    for r in edit["fields"]["media"]
+                    if r["url"] == item.media_url and r["kind"] == item.media_kind
+                ),
+                None,
+            )
+            if resource is None:
+                raise ValueError(
+                    "Guardá primero el recurso candidato en esta ficha; no se autoriza otra presentación"
+                )
+            case = research.dossier(item.ecomm_id)
+            result = review_media_rights(
+                research,
+                item.ecomm_id,
+                case.version,
+                item.document_id,
+                item.document_version,
+                item.media_url,
+                item.media_kind,
+                item.source_url,
+                item.decision,
+                item.licence_basis,
+                item.location,
+                item.quote,
+                item.reason,
+                alt_text=resource["alt"],
+                presentation=edit["fields"]["presentation"],
+                valid_until=item.valid_until,
+                expected_workspace_version=edit["version"],
+            )
+            results.append(
+                {
+                    "ecomm_id": item.ecomm_id,
+                    "url": item.media_url,
+                    "decision": item.decision,
+                    "version": result.get("version"),
+                }
+            )
+        db.commit()
+        return {"items": results, "automatic_permissions": 0}
+
+    return execute(db, run)

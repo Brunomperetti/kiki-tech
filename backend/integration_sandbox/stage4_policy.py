@@ -10,6 +10,8 @@ ROOT = "/api/ecomm-app/workspace/"
 
 
 def route_allowed(method, path):
+    if method in {"GET", "POST"} and re.fullmatch(ROOT + r"commercial-flow(?:/[a-f0-9-]{36}(?:/(?:review|source-review|facts-review|media-review|control/(?:pause|resume|step|recover|proposals|dispatch)|sends/(?:preview|confirm)|(?:link|channel-read|categories)/[0-9]{1,12}))?)?", path):
+        return True
     if method == "POST" and path == ROOT + "channels/tn/submissions/options/refresh":
         return True
     if method == "GET" and path == ROOT + "channels/tn/submissions/options/current":

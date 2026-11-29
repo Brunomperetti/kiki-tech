@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from ..core.config import get_settings
-from ..database.models import CatalogSnapshot, EcommApiProductEdit
+from ..database.models import CatalogSnapshot, EcommApiProductEdit, ImportJobRecord
 from ..integrations.ecomm_app.catalog_stage import STAGE_SOURCE, stage_status
 from ..integrations.ecomm_app.api_catalog_browser import api_variant_row
 from .ecomm_api_product_workspace_service import (
@@ -28,6 +28,7 @@ from .ecomm_catalog_quality import (
 )
 
 FILTERS = {
+    "commercial_pending", "tn_content_changed",
     "all",
     "ai_eligible",
     "research_gtin_unique",
@@ -373,6 +374,15 @@ def build_queue(
         if isinstance(v, dict) and not v.get("invalid") and _value(v.get("sku"))
     )
     tn_api = TiendanubeQueueStatus(db, get_settings())
+    # One bounded projection per catalogue, never a query per product.
+    sent_versions = {}
+    for eid, version in db.execute(select(
+            ImportJobRecord.unknown_columns["ecomm_id"].as_string(),
+            ImportJobRecord.unknown_columns["workspace_version"].as_integer()).where(
+                ImportJobRecord.source == "TN_CONTROLLED", ImportJobRecord.status == "SUCCEEDED",
+                ImportJobRecord.unknown_columns["store_id"].as_string() == str(get_settings().tiendanube_store_id))):
+        if type(version) is int:
+            sent_versions[eid] = max(sent_versions.get(eid, -1), version)
     rows = []
     quality = identity_index(pages)
     counts = Counter()
@@ -408,6 +418,11 @@ def build_queue(
                 ):
                     # A candidate to research, not an approved GTIN or fiche.
                     item["flags"].append("research_gtin_unique")
+                edit = edits.get(ecomm_id)
+                if not edit or not _readiness({**blank_fields(), **(edit.fields or {})})["ready"]:
+                    item["flags"].append("commercial_pending")
+                if edit and ecomm_id in sent_versions and edit.version > sent_versions[ecomm_id]:
+                    item["flags"].append("tn_content_changed")
                 extra_flags = editorial.get(ecomm_id, [])
                 item["flags"].extend(
                     quality_flags(source, edits.get(ecomm_id), quality)

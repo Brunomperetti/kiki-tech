@@ -75,6 +75,8 @@ class Executor:
         from app.services.periodic_review_runner import PeriodicReviewRunner
 
         periodic = PeriodicReviewRunner(self.factory)
+        from app.services.commercial_flow import CommercialFlowRunner
+        commercial = CommercialFlowRunner(self.factory)
         # Idle polling does not touch providers. Work survives this process in PG.
         while not stop.is_set():
             try:
@@ -84,7 +86,8 @@ class Executor:
                 # Error details may contain credentials; keep logs categorical.
                 log.warning("Diagnóstico mensual pendiente; reintento después del límite horario.")
             try:
-                worked = self.tick()
+                commercial_worked = commercial.tick()
+                worked = self.tick() or commercial_worked
             except Exception:
                 log.warning(
                     "Ejecutor editorial sin acceso seguro al trabajo; reintento acotado por supervisor."

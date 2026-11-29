@@ -351,6 +351,8 @@ export function adaptCatalog(
 }
 
 export const queueFilters = {
+  commercial_pending: "Fichas por completar",
+  tn_content_changed: "Ficha modificada después del último envío TN",
   tn_api_candidate: "Tiendanube API · coincidencia única",
   tn_api_no_match: "Tiendanube API · sin coincidencia SKU",
   tn_api_conflict: "Tiendanube API · SKU por revisar",
