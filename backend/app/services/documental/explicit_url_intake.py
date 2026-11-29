@@ -30,10 +30,45 @@ def _existing_documents(db, ecomm_id):
     ).all()
 
 
+def is_url_reference(doc):
+    """A URL hash is not an original hash. Fail closed on malformed records."""
+    body = doc.body
+    original = body.get("original") or {}
+    url = (body.get("source") or {}).get("reference_url")
+    return (
+        body.get("origin_kind") == "URL"
+        and body.get("parse_status") == "REFERENCE_ONLY"
+        and original.get("size") == 0
+        and body.get("original_base64") == ""
+        and isinstance(url, str)
+        and original.get("sha256") == sha256(url.encode()).hexdigest()
+        and doc.digest == digest(body)
+    )
+
+
+def _reference_candidate(documents, url):
+    matches = [
+        doc
+        for doc in documents
+        if (doc.body.get("source") or {}).get("reference_url") == url
+    ]
+    if len(matches) > 1:
+        raise ValueError(
+            "Hay documentos ambiguos para la misma variante y URL; revisá antes de descargar"
+        )
+    if len(matches) == 1 and is_url_reference(matches[0]):
+        if matches[0].version >= 8:
+            raise ValueError(
+                "La referencia agotó sus ocho versiones; requiere revisión manual"
+            )
+        return matches[0]
+    return None
+
+
 def _reject_repeated(documents, url, *, today):
     for item in documents:
         source = item.body.get("source") or {}
-        if source.get("reference_url") == url:
+        if source.get("reference_url") == url and not is_url_reference(item):
             raise ValueError(
                 "La misma URL ya está archivada para esta variante. "
                 "Revisá el documento original antes de repetir una descarga."
@@ -113,6 +148,7 @@ def import_explicit_url(
     refresh_existing=False,
     expected_refresh_receipt=None,
     refresh_request_key=None,
+    conversion_request_key=None,
 ):
     """Get one exact human-reviewed URL, archive only PENDING source.
 
@@ -142,6 +178,8 @@ def import_explicit_url(
         raise ValueError("El expediente cambió; actualizá antes de descargar.")
     today = datetime.now(timezone.utc).date()
     documents = _existing_documents(db, ecomm_id)
+    reference = _reference_candidate(documents, reference_url)
+    reference_pin = (reference.id, reference.version, reference.digest) if reference else None
     refresh_pin = None
     if refresh_existing:
         existing = _refresh_candidate(documents, reference_url)
@@ -231,12 +269,26 @@ def import_explicit_url(
     else:
         _reject_repeated(existing_documents, reference_url, today=today)
         _reject_duplicate_original(existing_documents, trace["sha256"])
+        current_reference = _reference_candidate(existing_documents, reference_url)
+        current_pin = (current_reference.id, current_reference.version, current_reference.digest) if current_reference else None
+        if current_pin != reference_pin:
+            raise ValueError("La referencia cambió durante la captura; no se reemplazó información")
+        if current_reference:
+            imported = imported.model_copy(update={"document_id": current_reference.id,
+                "expected_document_version": current_reference.version})
     result = service.incorporate(
         ecomm_id, imported, parsed,
         source_retrieval={
             **trace,
             "mode": "ALLOWLISTED_SEARCH_CANDIDATE_URL" if selection_mode == "AUTOMATED_SEARCH_CANDIDATE" else "ALLOWLISTED_EXPLICIT_OPERATOR_URL",
             "selection_mode": selection_mode,
+            **({"reference_conversion": {
+                "request_key": conversion_request_key,
+                "document_id": reference_pin[0],
+                "prior_version": reference_pin[1],
+                "prior_digest": reference_pin[2],
+                "document_version": reference_pin[1] + 1,
+            }} if reference_pin and conversion_request_key and not refresh_existing else {}),
         },
     )
     if refresh_existing:

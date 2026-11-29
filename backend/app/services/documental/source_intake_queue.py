@@ -20,7 +20,7 @@ from app.services.documental.storage import Document, Dossier, Control, digest
 from app.integrations.ecomm_app.api_catalog_browser import valid_variant_id
 from app.services.editorial_batches.context import sources
 from .manufacturer_batch_intake import _identity, _eligible_unit, capture_selected, preflight
-from .explicit_url_intake import import_explicit_url, _existing_documents, _reject_repeated, verified_refresh_result, recover_refresh_result
+from .explicit_url_intake import import_explicit_url, _existing_documents, _reject_repeated, _reference_candidate, verified_refresh_result, recover_refresh_result
 from .source_intake_pipeline import (
     PIPELINE_SCHEMA, PipelineError, identity_pin, check_identity, document_for_item,
     receipt_for_document, extract_candidates, safe_failure, repin_reviewed_metadata,
@@ -530,8 +530,11 @@ class SourceIntakeQueue:
             if archived:
                 self._finish(ident, selected["ecomm_id"], token, archived.id, None)
                 return self.detail(ident)
+            reference_conversion = False
             if not refresh_requested:
-                _reject_repeated(_existing_documents(self.db, selected["ecomm_id"]), selected["url"], today=now().date())
+                documents = _existing_documents(self.db, selected["ecomm_id"])
+                _reject_repeated(documents, selected["url"], today=now().date())
+                reference_conversion = _reference_candidate(documents, selected["url"]) is not None
             # Persist reservation before invoking the existing guarded importer.
             self._reserve_download(ident, selected["ecomm_id"], token)
             if selected.get("source_mode") in {"EXACT_OPERATOR_URL", "AUTOMATED_SEARCH"}:
@@ -548,6 +551,7 @@ class SourceIntakeQueue:
                     provenance_note=selected["provenance_note"],
                     configured_hosts=",".join(sorted(self.hosts)),
                     **({"selection_mode": "AUTOMATED_SEARCH_CANDIDATE"} if selected.get("source_mode") == "AUTOMATED_SEARCH" else {}),
+                    **({"conversion_request_key": token} if reference_conversion else {}),
                     **({"refresh_existing": True, "expected_refresh_receipt": selected["automation"]["refresh_receipt"],
                         "refresh_request_key": token} if refresh_requested else {}),
                 )

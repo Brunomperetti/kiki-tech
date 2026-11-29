@@ -102,6 +102,49 @@ def test_durable_explicit_authorization_pause_backend_runner_and_no_auto_approva
         assert flow.listing()["items"][0]["id"] == job["id"]
 
 
+def test_recover_reference_pauses_existing_background_authorization_until_resume(
+    engine, factory
+):
+    from test_commercial_research_optimization import reference
+
+    search, http = factory
+    search.results = []
+    runner = CommercialFlowRunner(lambda: Session(engine))
+    with Session(engine) as db:
+        flow = CommercialFlow(db, USER)
+        job = flow.create(str(uuid4()), [IDENT], background=True)
+        paused = flow.control(job["id"], job["revision"], "pause")
+        flow.control(job["id"], paused["revision"], "resume")
+    assert runner.tick()
+    with Session(engine) as db:
+        flow = CommercialFlow(db, USER)
+        failed = flow.detail(job["id"])
+        assert failed["items"][0]["state"] == "BLOCKED"
+        ref_id = reference(db).id
+        recovered = flow.service.revisit_references(
+            job["id"], failed["revision"], IDENT
+        )
+        current = flow.detail(job["id"])
+        assert current["commercial_flow"]["paused"]
+        assert recovered["search_requests"] == failed["search_requests"]
+        assert recovered["items"][0]["attempts"] == failed["items"][0]["attempts"]
+        with pytest.raises(ValueError, match="pausado"):
+            flow.step(job["id"], current["revision"])
+    assert not runner.tick()
+    assert len(search.calls) == 1 and not http.requests
+    with Session(engine) as db:
+        flow = CommercialFlow(db, USER)
+        current = flow.detail(job["id"])
+        flow.control(job["id"], current["revision"], "resume")
+    assert runner.tick()
+    with Session(engine) as db:
+        flow = CommercialFlow(db, USER)
+        final = flow.detail(job["id"])
+        assert final["items"][0]["document_id"] == ref_id
+        assert db.get(Document, ref_id).version == 2
+    assert len(search.calls) == 1 and len(http.requests) == 2
+
+
 def test_manual_only_job_never_runs_in_background_and_stale_revision_rejected(
     engine, factory
 ):

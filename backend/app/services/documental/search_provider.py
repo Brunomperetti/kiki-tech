@@ -67,6 +67,10 @@ class SearchTransport:
             connection.close()
 
 
+class SearchIdentityError(ValueError):
+    """Safe operator-facing missing-public-identity explanation."""
+
+
 class SearchProvider:
     def __init__(self, config, *, resolver=None, transport=None):
         self.config = config
@@ -89,17 +93,48 @@ class SearchProvider:
                 or not valid_variant_id(identity["ecomm_id"])
                 or identity.get("identity_blockers")):
             raise ValueError("Identidad incompleta o contradictoria; búsqueda bloqueada.")
-        codes = {str(identity[key]) for key in ("barcode", "gtin") if identity.get(key)}
-        if len(codes) > 1:
+        from app.services.ecomm_api_product_workspace_service import (
+            _gtin_check_digit_valid,
+        )
+
+        raw_codes = [identity[key] for key in ("barcode", "gtin") if identity.get(key)]
+        if any(
+            not isinstance(code, str) or not _gtin_check_digit_valid(code)
+            for code in raw_codes
+        ):
+            raise ValueError("Código API inválido; revisar antes de buscar")
+        codes = {raw_codes[0]} if raw_codes else set()
+        if len({code.zfill(14) for code in raw_codes}) > 1:
             raise ValueError("Los códigos de la variante se contradicen.")
         name = identity.get("name") or identity.get("product_name")
         presentation = identity.get("presentation") or identity.get("variant_description")
         if not isinstance(name, str) or not name.strip() or not presentation:
             raise ValueError("Falta nombre y presentación de la variante API.")
-        terms = [name, str(presentation), str(identity.get("sku") or ""), *sorted(codes), "fabricante producto oficial"]
-        if config.provider == "TAVILY":
-            # Public product identifiers only; never transmit internal SKU or Ecomm ID.
-            terms = [*sorted(codes), name, str(presentation), "fabricante producto oficial"]
+        stage = identity.get("search_stage", "EAN_EXACT")
+        hints = identity.get("research_context", {}).get("hints", {})
+        public_hints = [
+            str(h["value"])
+            for key in ("manufacturer", "brand")
+            for h in hints.get(key, [])[:2]
+        ]
+        if not codes and not public_hints:
+            raise SearchIdentityError(
+                "Falta EAN/GTIN válido o marca/fabricante candidato. Completá la identidad o registrá una URL de producto; no se ejecuta una búsqueda genérica por nombre incompleto."
+            )
+        if stage not in {"EAN_EXACT", "MANUFACTURER_PRODUCT"}:
+            raise ValueError("Etapa de búsqueda inválida")
+        # One paid request per call. The queue reserves quota before each stage.
+        if stage == "EAN_EXACT" and codes:
+            terms = ['"' + code + '"' for code in sorted(codes)]
+        else:
+            terms = [
+                *['"' + code + '"' for code in sorted(codes)],
+                *public_hints,
+                identity.get("research_context", {}).get("search_reference_title", ""),
+                name,
+                str(presentation),
+                "fabricante sitio oficial producto",
+            ]
         query = " ".join(" ".join(terms).split())[:500]
         if any(ord(c) < 32 for c in query):
             raise ValueError("Consulta inválida.")

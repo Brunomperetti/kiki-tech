@@ -30,7 +30,7 @@ def route_allowed(method, path):
         return True
     if method == "GET" and re.fullmatch(ROOT + r"(?:research/automation(?:/(?:capabilities|[a-f0-9-]{36}))?|reports/periodic/(?:policy|tasks|automation))",path):
         return True
-    if method == "POST" and re.fullmatch(ROOT + r"(?:research/automation(?:/[a-f0-9-]{36}/(?:step|recover|retry|cancel|proposals|select-source))?|reports/periodic/policy)",path):
+    if method == "POST" and re.fullmatch(ROOT + r"(?:research/automation(?:/[a-f0-9-]{36}/(?:step|recover|retry|cancel|proposals|select-source|revisit-references))?|reports/periodic/policy)",path):
         return True
     if method == "GET" and path == ROOT + "taxonomy/catalog":
         return True

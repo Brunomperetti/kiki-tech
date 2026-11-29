@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { request } from "./catalog-adapter";
 import { capabilities, production } from "./runtime";
+import { CommercialResearchStatus } from "./CommercialResearchStatus";
 import { CommercialBulkReview } from "./CommercialBulkReview";
 import { PeriodicReviewPanel } from "./PeriodicReviewPanel";
 import { TaxonomyReview } from "./TaxonomyReview";
@@ -32,7 +33,8 @@ type Doc = {
   body: {
     title: string;
     source: { reference_url: string; review_state: string };
-    original?: { sha256: string };
+    parse_status?: string;
+    original?: { sha256: string; size?: number };
   };
 };
 type Asset = {
@@ -60,6 +62,22 @@ type Row = {
   workspace_version: number;
   dossier_version: number;
   fields: EcommEditableFields;
+  research?: {
+    state?: string;
+    error?: string;
+    next_action?: string;
+    context?: { hints?: Record<string, { value: string; origin: string }[]> };
+    search?: {
+      provider?: string;
+      results?: {
+        url: string;
+        source_kind: string;
+        score?: number;
+        identity_signals?: string[];
+        identity_blockers?: string[];
+      }[];
+    };
+  };
   facts: Fact[];
   documents: Doc[];
   media: Asset[];
@@ -215,6 +233,7 @@ export function CommercialFlowPanel({
   onOpen,
   onFilter,
   onRefresh,
+  launch = 0,
 }: {
   ids: Set<string>;
   csrf: string;
@@ -222,6 +241,7 @@ export function CommercialFlowPanel({
   onOpen: (id: string, tab?: string) => void;
   onFilter: (filter: string) => void;
   onRefresh: () => void;
+  launch?: number;
 }) {
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
@@ -307,6 +327,18 @@ export function CommercialFlowPanel({
       setJob(data.job);
     }
   }
+  useEffect(() => {
+    if (!launch) return;
+    setOpen(true);
+    void run(load);
+    window.setTimeout(
+      () =>
+        document
+          .querySelector('[data-testid="commercial-flow"]')
+          ?.scrollIntoView({ block: "start" }),
+      0,
+    );
+  }, [launch]);
   async function load() {
     const data = await api(root, csrf);
     setJobs(data.items || []);
@@ -480,6 +512,37 @@ export function CommercialFlowPanel({
       data-testid="commercial-flow"
     >
       <h3>Preparar fichas comerciales</h3>
+      <details>
+        <summary>Guía rápida para Mercedes</summary>
+        <ol>
+          <li>
+            Seleccioná hasta 20 variantes y pulsá Generar fichas. Confirmá el
+            alcance y presupuesto.
+          </li>
+          <li>
+            Revisá fuentes y citas; cuando falten datos, consultá el motivo o
+            elegí una fuente permitida. Una referencia no equivale a un
+            original.
+          </li>
+          <li>
+            Revisá los hechos y compará propuestas. Aceptá, editá o rechazá
+            campos y guardá un borrador, aunque sea parcial.
+          </li>
+          <li>
+            Confirmá categorías reales y permisos de imágenes/videos por
+            separado.
+          </li>
+          <li>
+            Seleccioná productos y campos para Tiendanube. Revisá el resumen y
+            confirmá: crear queda oculto; actualizar conserva lo no
+            seleccionado.
+          </li>
+          <li>
+            Consultá comprobantes y excepciones; no repitas envíos inciertos.
+            Podés pausar y recuperar el trabajo.
+          </li>
+        </ol>
+      </details>
       <p>
         {ids.size} variantes seleccionadas · hasta 20 por lote. Investigación,
         revisión y envío desde este espacio.
@@ -542,10 +605,20 @@ export function CommercialFlowPanel({
           Ficha modificada después del envío
         </button>
       </div>
+      {(disabled || ids.size < 1 || ids.size > 20) && (
+        <p role="note">
+          {ids.size < 1
+            ? "Seleccioná una variante o hasta 20 para generar fichas."
+            : ids.size > 20
+              ? "El límite es 20 variantes. Reducí la selección."
+              : "Guardá cambios pendientes, cerrá la ficha individual y comprobá permisos de edición para continuar."}
+        </p>
+      )}
       {open && (
         <>
           <details open={!job}>
-            <summary>Investigar la selección actual</summary>{" "}
+            <summary>Investigar la selección actual</summary>
+            <CommercialResearchStatus />{" "}
             <p>
               La investigación usa sólo los proveedores, dominios y límites
               configurados. Los marketplaces son referencias secundarias. No se
@@ -796,6 +869,157 @@ export function CommercialFlowPanel({
                           inventario. Peso neto documental y peso logístico del
                           paquete son datos separados.
                         </p>
+                        <section aria-label="Fuentes y acciones de investigación">
+                          {["BLOCKED", "PENDING"].includes(
+                            row.research?.state || "",
+                          ) && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void run(async () => {
+                                    const current = await api(
+                                      `${root}/${job.id}`,
+                                      csrf,
+                                    );
+                                    await api(
+                                      `/api/ecomm-app/workspace/research/automation/${job.id}/revisit-references`,
+                                      csrf,
+                                      {
+                                        expected_revision: current.revision,
+                                        ecomm_id: row.ecomm_id,
+                                        confirm: true,
+                                      },
+                                    );
+                                    const updated = await api(
+                                      `${root}/${job.id}`,
+                                      csrf,
+                                    );
+                                    setJob(updated);
+                                    await inspect(updated);
+                                  })
+                                }
+                              >
+                                Revisar referencias internas y recuperar este
+                                producto
+                              </button>
+                              <small>
+                                Prepara la referencia sin consultas externas ni
+                                reiniciar intentos o presupuesto. El lote queda
+                                pausado; revisá la fuente y elegí Reanudar para
+                                autorizar la captura.
+                              </small>
+                            </>
+                          )}
+                          {row.research?.error && (
+                            <p role="status">{row.research.error}</p>
+                          )}
+                          {Object.entries(
+                            row.research?.context?.hints || {},
+                          ).map(([key, hints]) => (
+                            <p key={key}>
+                              {key === "brand"
+                                ? "Marca candidata"
+                                : "Fabricante candidato"}
+                              : {hints.map((h) => h.value).join(" · ")}{" "}
+                              (información interna, no aprobación automática)
+                            </p>
+                          ))}
+                          {row.research?.search?.results?.map((c) => (
+                            <div key={c.url}>
+                              <p>
+                                {c.url} ·{" "}
+                                {c.source_kind === "OFFICIAL_CANDIDATE"
+                                  ? "Dominio permitido; fuente pendiente de verificar"
+                                  : "Dominio no autorizado o referencia secundaria"}
+                                {c.score !== undefined
+                                  ? ` · puntuación orientativa ${c.score}/100 (no prueba identidad)`
+                                  : ""}
+                              </p>
+                              <p>
+                                {c.identity_signals?.join("; ")}{" "}
+                                {c.identity_blockers?.join("; ")}
+                              </p>
+                              {c.source_kind !== "OFFICIAL_CANDIDATE" ? (
+                                <p>
+                                  Solicitá al administrador revisar este dominio
+                                  antes de capturarlo. No se agregará
+                                  automáticamente a los permitidos.
+                                </p>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      busy ||
+                                      !["PENDING", "BLOCKED"].includes(
+                                        row.research?.state || "",
+                                      ) ||
+                                      reason.trim().length < 20 ||
+                                      !!c.identity_blockers?.length
+                                    }
+                                    onClick={() =>
+                                      void run(async () => {
+                                        if (
+                                          !window.confirm(
+                                            "¿Seleccionar esta fuente candidata de la misma variante? No aprueba sus hechos ni sus permisos.",
+                                          )
+                                        )
+                                          return;
+                                        const current = await api(
+                                          `${root}/${job.id}`,
+                                          csrf,
+                                        );
+                                        await api(
+                                          `/api/ecomm-app/workspace/research/automation/${job.id}/select-source`,
+                                          csrf,
+                                          {
+                                            expected_revision: current.revision,
+                                            ecomm_id: row.ecomm_id,
+                                            url: c.url,
+                                            reason,
+                                            confirm: true,
+                                          },
+                                        );
+                                        const updated = await api(
+                                          `${root}/${job.id}`,
+                                          csrf,
+                                        );
+                                        setJob(updated);
+                                        if (
+                                          !updated.background_available &&
+                                          !updated.commercial_flow.paused
+                                        )
+                                          await executeFallback(updated);
+                                        else await inspect(updated);
+                                      })
+                                    }
+                                  >
+                                    Seleccionar fuente y continuar
+                                  </button>
+                                  {!["PENDING", "BLOCKED"].includes(
+                                    row.research?.state || "",
+                                  ) && (
+                                    <p>
+                                      El original ya fue procesado o está en
+                                      curso. Revisá sus evidencias; no se repite
+                                      la descarga.
+                                    </p>
+                                  )}
+                                  {(reason.trim().length < 20 ||
+                                    !!c.identity_blockers?.length) && (
+                                    <small>
+                                      {c.identity_blockers?.length
+                                        ? "Resolver primero el conflicto de identidad; no se descargará este resultado."
+                                        : "Indicá el motivo de revisión (mínimo 20 caracteres)."}
+                                    </small>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          ))}
+                        </section>
                         <details>
                           <summary>
                             Fuentes, hechos y citas para revisar
@@ -807,6 +1031,9 @@ export function CommercialFlowPanel({
                                 {doc.body.source.reference_url} ·{" "}
                                 {doc.body.source.review_state} · SHA-256{" "}
                                 {doc.body.original?.sha256 || "no disponible"}
+                                {doc.body.parse_status === "REFERENCE_ONLY"
+                                  ? " · Referencia sin contenido: 0 bytes; este hash identifica la URL, no un original."
+                                  : ` · Original: ${doc.body.original?.size ?? "tamaño desconocido"} bytes`}
                               </p>
                               {doc.issues.map((v) => (
                                 <p key={v}>{v}</p>

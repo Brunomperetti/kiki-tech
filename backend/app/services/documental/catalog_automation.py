@@ -276,6 +276,13 @@ class CatalogAutomation:
                             refreshable.append((doc, url, receipt))
                     except (ValueError, TypeError):
                         continue
+                # Cached originals win before loading secondary editor/channel hints.
+                # No per-variant context lookups are needed on the common cache path.
+                internal = {"hints": {}, "references": [], "automatic_approvals": 0}
+                if not usable and not refreshable:
+                    from .research_strategy import context as research_context
+                    internal = research_context(self.db, ident, catalog[ident], cached)
+                row["automation"]["internal_context"] = internal
                 if len(usable) > 1:
                     raise PipelineError(
                         "AMBIGUOUS_CACHED_SOURCES",
@@ -309,6 +316,46 @@ class CatalogAutomation:
                     }
                     row["automation"]["phase"] = "REFRESH_REQUIRED"
                     row["next_action"] = "RECHECK_AUTHORIZED_SOURCE"
+
+                if not usable and not refreshable and internal["references"]:
+                    candidates = []
+                    for ref in internal["references"]:
+                        allowed = True
+                        try:
+                            target(ref["url"], self.queue.hosts)
+                        except ValueError:
+                            allowed = False
+                        candidates.append(
+                            {
+                                **ref,
+                                "source_kind": "OFFICIAL_CANDIDATE"
+                                if allowed
+                                else "SECONDARY",
+                                "domain_authorized": allowed,
+                                "title": "Referencia interna de esta variante",
+                                "snippet": "",
+                                "evidence_approved": False,
+                            }
+                        )
+                    row["automation"]["search"] = {
+                        "provider": "INTERNAL_REFERENCES",
+                        "results": candidates,
+                        "official_verified": False,
+                        "cost_known": False,
+                    }
+                    permitted = [c for c in candidates if c["domain_authorized"]]
+                    if len(permitted) == 1:
+                        row["url"] = permitted[0]["url"]
+                        row["next_action"] = "CAPTURE_REGISTERED_REFERENCE"
+                    else:
+                        raise PipelineError(
+                            "AMBIGUOUS_SEARCH_RESULTS"
+                            if permitted
+                            else "NO_AUTHORIZED_SOURCE",
+                            "Elegí una referencia existente"
+                            if permitted
+                            else "Hay referencias internas; falta autorizar su dominio. No se gastaron búsquedas externas.",
+                        )
 
             except PipelineError as error:
                 row.update(
@@ -364,6 +411,37 @@ class CatalogAutomation:
         return self.detail(job.id)
 
     def _resolve(self, ident, ecomm_id, token):
+        try:
+            return self._search_round(ident, ecomm_id, token, "EAN_EXACT")
+        except PipelineError as error:
+            if error.code != "NO_AUTHORIZED_SOURCE":
+                raise
+            job = self._job(ident)
+            row = next(r for r in job.items if r["ecomm_id"] == ecomm_id)
+            hints = row["automation"].get("internal_context", {}).get("hints", {})
+            if not any(hints.values()):
+                candidates = (row["automation"].get("search") or {}).get("results", [])
+                credible = [
+                    c
+                    for c in candidates
+                    if c.get("score", 0) >= 60
+                    and not c.get("identity_blockers")
+                    and c.get("title")
+                ]
+                if len(credible) != 1:
+                    raise
+                job = self._job(ident, locked=True)
+                rows = deepcopy(job.items)
+                current = next(r for r in rows if r["ecomm_id"] == ecomm_id)
+                current["automation"].setdefault("internal_context", {})[
+                    "search_reference_title"
+                ] = credible[0]["title"][:300]
+                self.queue._update(
+                    job, rows, "SECONDARY_IDENTITY_HINT_RECORDED_NOT_VERIFIED"
+                )
+            return self._search_round(ident, ecomm_id, token, "MANUFACTURER_PRODUCT")
+
+    def _search_round(self, ident, ecomm_id, token, stage):
         self._before_network()
         # Distinct global quota lock; never held during outbound HTTP. It is
         # acquired before Control/job and released by the durable reservation.
@@ -421,9 +499,17 @@ class CatalogAutomation:
             name=identity.get("product_name"),
             presentation=identity.get("variant_description"),
         )
+        identity["search_stage"] = stage
+        identity["research_context"] = deepcopy(
+            row["automation"].get("internal_context", {})
+        )
         self._before_network()
+        from .search_provider import SearchIdentityError
+
         try:
             result = self.searcher.search(identity)
+        except SearchIdentityError as error:
+            raise PipelineError("MISSING_SEARCH_IDENTITY", str(error)) from None
         except Exception:
             raise PipelineError(
                 "SEARCH_UNAVAILABLE",
@@ -457,10 +543,16 @@ class CatalogAutomation:
                 "official_verified": False,
                 "evidence_approved": False,
             }
+            from .research_strategy import score
+
+            clean.update(score(identity, clean))
             candidates.append(clean)
             try:
                 target(clean["url"], self.queue.hosts)
-                if clean["source_kind"] == "OFFICIAL_CANDIDATE":
+                if (
+                    clean["source_kind"] == "OFFICIAL_CANDIDATE"
+                    and not clean["identity_blockers"]
+                ):
                     authorized.append(clean)
             except (ValueError, TypeError):
                 pass
@@ -471,7 +563,14 @@ class CatalogAutomation:
         if row["state"] != "RUNNING" or row["claim_token"] != token:
             raise ValueError("El proceso perdió la propiedad del paso.")
         check_identity(row, sources(self.db))
+        previous = row["automation"].get("search") or {}
+        row["automation"]["search_history"] = [
+            *(row["automation"].get("search_history") or []),
+            *([previous] if previous.get("results") else []),
+        ][-2:]
         row["automation"]["search"] = {
+            "search_stage": stage,
+            "hint_fingerprint": digest(identity.get("research_context", {})),
             "queried_at": str(result.get("queried_at") or "")[:40],
             "provider": str(result.get("provider") or "CONFIGURED")[:30],
             "results": candidates,
@@ -608,6 +707,130 @@ class CatalogAutomation:
             source_resolver=self._resolve,
         )
         self._proposals(ident)
+        return self.detail(ident)
+
+    def revisit_references(self, ident, revision, eid):
+        """Local recovery of an older blocked job; preserve all spent limits."""
+        from .source_intake_queue import MAX_ATTEMPTS
+        from .research_strategy import context
+        from .explicit_url_intake import is_url_reference
+
+        job = self._job(ident, locked=True)
+        if (
+            job.revision != revision
+            or job.state == "CANCELLED"
+            or any(r["state"] == "RUNNING" for r in job.items)
+        ):
+            raise ValueError("El lote cambió o tiene un paso activo")
+        rows = deepcopy(job.items)
+        row = next((r for r in rows if r["ecomm_id"] == eid), None)
+        if (
+            not row
+            or row["state"] not in {"BLOCKED", "PENDING"}
+            or row["attempts"] >= MAX_ATTEMPTS
+        ):
+            raise ValueError(
+                "La variante ya fue procesada o agotó sus intentos; no se reinician límites"
+            )
+        source = check_identity(row, sources(self.db))
+        size = (
+            func.octet_length(cast(Document.body, Text))
+            if self.db.bind.dialect.name == "postgresql"
+            else func.length(cast(Document.body, Text)) * 4
+        )
+        count, total = self.db.execute(
+            select(func.count(), func.coalesce(func.sum(size), 0)).where(
+                Document.body["associated_ecomm_id"].as_string() == eid
+            )
+        ).one()
+        if count > 10 or total > 8 * 1024 * 1024:
+            raise ValueError("Fuentes demasiado grandes; revisar individualmente")
+        docs = list(
+            self.db.scalars(
+                select(Document).where(
+                    Document.body["associated_ecomm_id"].as_string() == eid
+                )
+            )
+        )
+        if row.get("document_id") and any(
+            d.id == row["document_id"] and not is_url_reference(d) for d in docs
+        ):
+            raise ValueError("El lote ya tiene un original; se conserva su revisión")
+        internal = context(self.db, eid, source, docs)
+        permitted = []
+        for ref in internal["references"]:
+            try:
+                target(ref["url"], self.queue.hosts)
+                permitted.append(ref)
+            except ValueError:
+                pass
+        if len(permitted) != 1:
+            raise ValueError(
+                "Hace falta una referencia interna única con dominio autorizado; registrar o revisar la fuente"
+            )
+        metadata = row["automation"]
+        metadata["reference_recovery"] = [
+            *(metadata.get("reference_recovery") or []),
+            {
+                "at": now().isoformat(),
+                "actor": self.queue.actor,
+                "previous_error": row.get("error"),
+                "previous_document_id": row.get("document_id"),
+                "attempts_preserved": row["attempts"],
+            },
+        ][-20:]
+        metadata["internal_context"] = internal
+        # A different registered reference is a capture, not a refresh of the old original.
+        metadata.pop("refresh_receipt", None)
+        prior = metadata.get("search")
+        if prior:
+            metadata["search_history"] = [
+                *(metadata.get("search_history") or []),
+                prior,
+            ][-2:]
+        candidates = []
+        for ref in internal["references"]:
+            authorized = any(ref["url"] == allowed["url"] for allowed in permitted)
+            candidates.append(
+                {
+                    **ref,
+                    "domain_authorized": authorized,
+                    "source_kind": "OFFICIAL_CANDIDATE" if authorized else "SECONDARY",
+                    "official_verified": False,
+                    "evidence_approved": False,
+                    "title": "Referencia interna revisitada",
+                    "snippet": "",
+                }
+            )
+        metadata["search"] = {
+            "provider": "INTERNAL_REFERENCES",
+            "results": candidates,
+            "official_verified": False,
+            "cost_known": False,
+        }
+        row.update(
+            url=permitted[0]["url"],
+            document_id=None,
+            state="PENDING",
+            error=None,
+            next_action="CAPTURE_REGISTERED_REFERENCE",
+            claim_token=None,
+            claim_until=None,
+        )
+        row["processing"] = {
+            **_processing({}),
+            "identity_digest": row["identity_digest"],
+            "download_attempts": _processing(row).get("download_attempts", 0),
+            "http_requests_reported": _processing(row).get("http_requests_reported", 0),
+        }
+        # Recovery is offline. Pause the whole commercial job atomically so an
+        # already-authorized worker cannot start the new capture before resume.
+        action = "INTERNAL_REFERENCES_REVISITED_NO_NETWORK"
+        if rows[0]["automation"].get("commercial_flow"):
+            for current in rows:
+                current["automation"]["commercial_flow"]["paused"] = True
+            action = "COMMERCIAL_PAUSE"
+        self.queue._update(job, rows, action)
         return self.detail(ident)
 
     def select_source(self, ident, revision, ecomm_id, url, reason):

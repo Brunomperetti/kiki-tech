@@ -81,6 +81,7 @@ export function IntegrationCatalog() {
   const [preferences, setPreferences] = useState(false),
     [historyOpen, setHistoryOpen] = useState(false),
     [advanced, setAdvanced] = useState(false);
+  const [commercialLaunch, setCommercialLaunch] = useState(0);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [guideTab, setGuideTab] = useState<"Ficha" | "Evidencias" | "IA">();
   const [researchExportBusy, setResearchExportBusy] = useState(false);
@@ -809,7 +810,7 @@ export function IntegrationCatalog() {
             }))}
           />
         </details>
-        {availableFeature("documents") && session && <CommercialFlowPanel onRefresh={()=>retry(v=>v+1)} ids={checked} csrf={session.csrf_token} disabled={!canWrite() || dirty || editorBusy || loading || !!selected} onFilter={value => update({filter:value, view:"", page:"", product:"", tab:""})} onOpen={(id,tab) => update({product:id,tab:tab||"Ficha"})} />}
+        {availableFeature("documents") && session && <CommercialFlowPanel launch={commercialLaunch} onRefresh={()=>retry(v=>v+1)} ids={checked} csrf={session.csrf_token} disabled={!canWrite() || dirty || editorBusy || loading || !!selected} onFilter={value => update({filter:value, view:"", page:"", product:"", tab:""})} onOpen={(id,tab) => update({product:id,tab:tab||"Ficha"})} />}
         <section id="guide-audit" tabIndex={-1} className="i-more-metrics i-quality" aria-label="Calidad del catálogo">
           <h3>Auditoría real del inventario Ecomm-App</h3>
           <p className="s-count-note">
@@ -1582,6 +1583,14 @@ export function IntegrationCatalog() {
               : "CONSULTA DE VARIANTE"
           }
         >
+          {production && availableFeature("documents") && <div className="r-notice">
+            <button type="button" className="d-primary" disabled={dirty || editorBusy || !canWrite()} onClick={()=>{
+              setChecked(new Set([selected.id]));
+              update({product:"",tab:""});
+              setCommercialLaunch(n=>n+1);
+            }}>Generar ficha comercial de este producto</button>
+            <p>{dirty ? "Guardá o descartá tus cambios antes de iniciar." : !canWrite() ? "La sesión está en modo de solo lectura." : "Abre el mismo circuito de investigación, revisión y envío; no inicia consultas sin tu confirmación."}</p>
+          </div>}
           <PersistentWorkspace
             gtinEvidence={
               <GtinExportEvidence ecommId={selected.id} />
