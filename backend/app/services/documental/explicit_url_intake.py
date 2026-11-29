@@ -148,6 +148,7 @@ def import_explicit_url(
     refresh_existing=False,
     expected_refresh_receipt=None,
     refresh_request_key=None,
+    conversion_request_key=None,
 ):
     """Get one exact human-reviewed URL, archive only PENDING source.
 
@@ -281,6 +282,13 @@ def import_explicit_url(
             **trace,
             "mode": "ALLOWLISTED_SEARCH_CANDIDATE_URL" if selection_mode == "AUTOMATED_SEARCH_CANDIDATE" else "ALLOWLISTED_EXPLICIT_OPERATOR_URL",
             "selection_mode": selection_mode,
+            **({"reference_conversion": {
+                "request_key": conversion_request_key,
+                "document_id": reference_pin[0],
+                "prior_version": reference_pin[1],
+                "prior_digest": reference_pin[2],
+                "document_version": reference_pin[1] + 1,
+            }} if reference_pin and conversion_request_key and not refresh_existing else {}),
         },
     )
     if refresh_existing:

@@ -199,10 +199,37 @@ def receipt_for_document(db, item, document_id, *, allow_current=False):
             "La versión o procedencia del documento cambió; no se transfieren decisiones.",
         )
     if not pinned.get("document_sha256") and doc.version != 1 and not allow_current:
-        raise PipelineError(
-            "DOCUMENT_CHANGED",
-            "El original cambió antes de fijar su primera versión en el lote; requiere revisión.",
+        # Only a conversion performed by this exact leased capture may pin a
+        # version above one. A later edit or unrelated import must still fail.
+        conversion = (body.get("retrieval") or {}).get("reference_conversion") or {}
+        historic = next(
+            (event for event in doc.history
+             if event.get("version") == conversion.get("prior_version")
+             and event.get("hash") == conversion.get("prior_digest")),
+            None,
         )
+        prior = (historic or {}).get("body") or {}
+        valid_conversion = (
+            bool(item.get("claim_token"))
+            and conversion.get("request_key") == item["claim_token"]
+            and conversion.get("document_id") == doc.id
+            and conversion.get("document_version") == doc.version
+            and conversion.get("prior_version") == doc.version - 1
+            and bool(historic)
+            and digest(prior) == conversion.get("prior_digest")
+            and prior.get("associated_ecomm_id") == item["ecomm_id"]
+            and prior.get("origin_kind") == "URL"
+            and prior.get("parse_status") == "REFERENCE_ONLY"
+            and prior.get("original_base64") == ""
+            and prior.get("original", {}).get("size") == 0
+            and prior.get("source", {}).get("reference_url") == item["url"]
+            and prior.get("original", {}).get("sha256") == sha256(item["url"].encode()).hexdigest()
+        )
+        if not valid_conversion:
+            raise PipelineError(
+                "DOCUMENT_CHANGED",
+                "El original cambió antes de fijar su primera versión en el lote; requiere revisión.",
+            )
     if body.get("source", {}).get("review_state") not in {"PENDING", "REVIEWED"}:
         raise PipelineError(
             "SOURCE_REVOKED",

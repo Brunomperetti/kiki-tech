@@ -62,6 +62,9 @@ def test_zero_byte_reference_becomes_original_same_id_with_history_and_pending_f
         run, http = importer()
         done = flow.step(job["id"], job["revision"], explicit_importer=run)
         assert done["items"][0]["document_id"] == original_id, done["items"][0]
+        assert done["items"][0]["processing"]["phase"] == "EXTRACTED"
+        assert done["items"][0]["processing"]["candidate_count"] > 0
+        assert done["items"][0]["processing"]["document_version"] == 2
         assert len(http.requests) == 2 and done["search_requests"] == 0
         db.expire_all()
         doc = db.get(Document, original_id)
@@ -79,6 +82,7 @@ def test_zero_byte_reference_becomes_original_same_id_with_history_and_pending_f
             )
             == before_count
         )
+        assert db.get(Dossier, IDENT).facts
         assert all(f["state"] == "PENDING" for f in db.get(Dossier, IDENT).facts)
         next_job = flow.create(str(uuid4()), [IDENT])
         flow.step(next_job["id"], next_job["revision"], explicit_importer=run)
@@ -315,7 +319,14 @@ def test_old_blocked_job_recovers_a_new_reference_without_search_or_limit_reset(
         assert failed["items"][0]["state"] == "BLOCKED"
         spent = failed["items"][0]["attempts"]
         ref = reference(db)
+        from app.services.documental.source_intake_storage import SourceIntakeJob
+        stored = db.get(SourceIntakeJob, job["id"])
+        rows = deepcopy(stored.items)
+        rows[0]["automation"]["refresh_receipt"] = {"document_id": "old-original"}
+        stored.items = rows
+        db.commit()
         resumed = flow.revisit_references(job["id"], failed["revision"], IDENT)
+        assert "refresh_receipt" not in resumed["items"][0]["automation"]
         assert resumed["search_requests"] == failed["search_requests"]
         assert (
             resumed["items"][0]["automation"]["search"]["results"][0][
@@ -327,6 +338,8 @@ def test_old_blocked_job_recovers_a_new_reference_without_search_or_limit_reset(
         run, http = importer()
         final = flow.step(job["id"], resumed["revision"], explicit_importer=run)
         assert final["items"][0]["document_id"] == ref.id and len(search.calls) == 1
+        assert final["items"][0]["processing"]["phase"] == "EXTRACTED"
+        assert final["items"][0]["processing"]["candidate_count"] > 0
         assert len(http.requests) == 2 and final["items"][0]["attempts"] == spent + 1
         with pytest.raises(ValueError, match="procesada"):
             flow.revisit_references(job["id"], final["revision"], IDENT)

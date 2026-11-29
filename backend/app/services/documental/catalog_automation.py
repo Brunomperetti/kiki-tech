@@ -780,6 +780,8 @@ class CatalogAutomation:
             },
         ][-20:]
         metadata["internal_context"] = internal
+        # A different registered reference is a capture, not a refresh of the old original.
+        metadata.pop("refresh_receipt", None)
         prior = metadata.get("search")
         if prior:
             metadata["search_history"] = [
