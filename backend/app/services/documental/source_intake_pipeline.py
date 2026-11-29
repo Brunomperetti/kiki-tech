@@ -134,6 +134,9 @@ def document_for_item(db, item):
     if not documents:
         return None
     doc = documents[0]
+    from .explicit_url_intake import is_url_reference
+    if is_url_reference(doc):
+        return None  # Capture it through the guarded importer, retaining its ID/version.
     if item.get("document_id") and doc.id != item["document_id"]:
         raise PipelineError(
             "DOCUMENT_CHANGED",

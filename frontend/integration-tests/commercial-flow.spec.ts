@@ -88,7 +88,30 @@ test("Mercedes: investigar, revisar hechos, generar propuesta, guardar y crear o
   page,
 }, info) => {
   const id = info.project.name === "desktop" ? "900004" : "900005";
+  const initial = await read(page, workspace(id) + "/evidence");
+  const registered = await post(page, workspace(id) + "/documents/import", {
+    kind: "URL",
+    expected_version: initial.version,
+    reference_url: `https://fabricante-stage4.invalid/producto/${id}/`,
+    provenance_note:
+      "Referencia SINTÉTICA previamente registrada, sin bytes ni hechos del fabricante.",
+    authorized_local_processing: true,
+  });
+  const referenceId = registered.incorporated_document_id;
   await select(page, id);
+  await page
+    .locator(`[data-ecomm-id="${id}"]`)
+    .getByRole("button", { name: "Ver ficha", exact: true })
+    .click();
+  await page
+    .getByRole("button", {
+      name: "Generar ficha comercial de este producto",
+      exact: true,
+    })
+    .click();
+  await expect(page.getByTestId("commercial-flow")).toContainText(
+    "Guía rápida para Mercedes",
+  );
   const { panel, job } = await start(page);
   await panel
     .getByRole("button", { name: "Revisar resultados del lote", exact: true })
@@ -98,6 +121,16 @@ test("Mercedes: investigar, revisar hechos, generar propuesta, guardar y crear o
   const dossier = await read(page, `${root}/${job.id}/review`);
   const original = dossier.items[0];
   expect(original.documents.length).toBeGreaterThan(0);
+  expect(
+    original.documents.some(
+      (d: {
+        id: string;
+        version: number;
+        body: { original: { size: number } };
+      }) => d.id === referenceId && d.version === 2 && d.body.original.size > 0,
+    ),
+  ).toBe(true);
+  expect(dossier.job.search_requests).toBe(0);
   expect(
     original.facts.every((f: { state: string }) => f.state === "PENDING"),
   ).toBeTruthy();
@@ -125,12 +158,17 @@ test("Mercedes: investigar, revisar hechos, generar propuesta, guardar y crear o
   for (const box of await checkboxes.all()) {
     if (await box.isEnabled()) await box.check();
   }
+  const factReview = page.waitForResponse(
+    (r) => r.url().endsWith("/facts-review") && r.request().method() === "POST",
+  );
   await panel
     .getByRole("button", {
       name: "Aprobar hechos seleccionados y preparar propuestas",
       exact: true,
     })
     .click();
+  const factResponse = await factReview;
+  expect(factResponse.status(), await factResponse.text()).toBe(200);
   const proposal = await read(page, workspace(id) + "/proposals");
   expect(proposal.available).toBe(true);
   expect(proposal.fields.title.evidence_ids.length).toBeGreaterThan(0);
@@ -221,7 +259,7 @@ test("Mercedes: investigar, revisar hechos, generar propuesta, guardar y crear o
   ).toBeEnabled();
   await send.scrollIntoViewIfNeeded();
   await page.screenshot({
-    path: `artifacts/commercial-flow-send-${info.project.name}.png`,
+    path: `artifacts/commercial-optimization-send-${info.project.name}.png`,
     fullPage: false,
   });
   for (const section of [bulk, article.locator("details").first()]) {
@@ -230,7 +268,7 @@ test("Mercedes: investigar, revisar hechos, generar propuesta, guardar y crear o
   }
   await panel.evaluate((node) => node.scrollIntoView({ block: "start" }));
   await page.screenshot({
-    path: `artifacts/commercial-flow-${info.project.name}.png`,
+    path: `artifacts/commercial-optimization-${info.project.name}.png`,
     fullPage: false,
   });
   expect(
@@ -277,7 +315,7 @@ test("20 variantes: reutilización de documentos, cobertura, categorías, multim
   await expect(panel).toContainText("mensual");
   await panel.evaluate((node) => node.scrollIntoView({ block: "start" }));
   await page.screenshot({
-    path: `artifacts/commercial-flow-batch-${info.project.name}.png`,
+    path: `artifacts/commercial-optimization-batch-${info.project.name}.png`,
     fullPage: false,
   });
 });

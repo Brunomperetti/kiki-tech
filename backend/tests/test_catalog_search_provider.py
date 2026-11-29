@@ -139,7 +139,7 @@ def test_tavily_basic_search_uses_single_credit_parameters_and_public_identity()
         "max_results": 5, "auto_parameters": False, "include_answer": False,
         "include_raw_content": False, "include_images": False, "include_usage": True,
     }
-    assert result["query"].startswith("7730114100015")
+    assert result["query"] == '"7730114100015"'
     assert "PRIVATE-SKU" not in result["query"] and "9439612" not in result["query"]
 
 

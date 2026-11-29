@@ -10,6 +10,7 @@ import {
   type ResearchFact,
 } from "./research-adapter";
 import "./research.css";
+import { CommercialResearchStatus } from "./CommercialResearchStatus";
 import { DocumentImport } from "./DocumentImport";
 import { AssistedResearch } from "./AssistedResearch";
 import { MamaPilotSummary } from "./MamaPilot";
@@ -363,11 +364,10 @@ export function ResearchPanel({
               }}
             />
           ) : (
-            <p role="note">
-              Investigación externa deshabilitada. Incorporá documentación local
-              autorizada, revisá su procedencia y aprobá cada hecho. No se
-              reutilizan documentos de otras variantes.
-            </p>
+            <div role="note">
+              El asistente histórico no ejecuta búsquedas externas. Para investigar usá «Generar ficha comercial de este producto» en el encabezado de la ficha. También podés incorporar documentación local autorizada; no se reutilizan documentos de otras variantes.
+              <CommercialResearchStatus />
+            </div>
           )}
           {production && document && (
             <section className="r-next-action" aria-label="Próximo paso de revisión">

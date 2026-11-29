@@ -44,9 +44,7 @@ def make_automation(db, session):
         daily_search_limit=settings.kiki_research_search_daily_requests,
         readiness_check=lambda: _resumable_intake_ready(db),
         network_enabled=bool(
-            settings.kiki_research_search_enabled
-            and settings.kiki_research_search_api_key.strip()
-            and settings.kiki_document_explicit_url_intake_enabled
+            settings.kiki_document_explicit_url_intake_enabled
             and settings.kiki_document_source_fetch_hosts.strip()
         ),
     )
@@ -147,6 +145,11 @@ def recover(
         return service.detail(str(job_id))
 
     return execute(db, run)
+
+
+@router.post("/{job_id}/revisit-references")
+def revisit_references(job_id: UUID, body: Retry, db: Session = Depends(get_db), session=Depends(require_csrf)):
+    return execute(db, lambda: make_automation(db,session).revisit_references(str(job_id),body.expected_revision,body.ecomm_id))
 
 
 @router.post("/{job_id}/retry")

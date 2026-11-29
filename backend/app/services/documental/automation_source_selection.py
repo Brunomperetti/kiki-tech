@@ -36,9 +36,11 @@ def select_source(service, jobid, expected_revision, ecommid, url, reason):
         raise ValueError("La variante agotó los intentos; seleccionar una fuente no reinicia el presupuesto")
     if row.get("document_id") or (row.get("processing") or {}).get("document_id"):
         raise ValueError("La variante ya tiene un original; conservá su revisión documental")
-    if row.get("url") and service.db.scalar(select(Document.id).where(
+    from .explicit_url_intake import is_url_reference
+    previous = service.db.scalar(select(Document).where(
             Document.body["associated_ecomm_id"].as_string() == ecommid,
-            Document.body["source"]["reference_url"].as_string() == row["url"]).limit(1)):
+            Document.body["source"]["reference_url"].as_string() == row.get("url")).limit(1)) if row.get("url") else None
+    if previous and not is_url_reference(previous):
         raise ValueError("Ya existe un original archivado para esta fuente; recuperá su procesamiento")
     check_identity(row, sources(service.db))
     metadata = row.get("automation") or {}
@@ -46,6 +48,7 @@ def select_source(service, jobid, expected_revision, ecommid, url, reason):
     candidates = search.get("results") or []
     if (not isinstance(url, str) or not any(isinstance(found, dict)
             and found.get("url") == url and found.get("source_kind") == "OFFICIAL_CANDIDATE"
+            and not found.get("identity_blockers")
             for found in candidates)):
         raise ValueError("La URL debe ser una referencia oficial candidata ya registrada en este lote")
     target(url, service.queue.hosts)  # Pure validation; no DNS or HTTP.

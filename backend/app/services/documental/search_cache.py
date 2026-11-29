@@ -32,16 +32,47 @@ class CachedSearch:
                     name=expected.get("product_name"),
                     presentation=expected.get("variant_description"),
                 )
-                result = row.get("automation", {}).get("search")
-                if expected != identity or not isinstance(result, dict):
+                canonical = {
+                    k: v
+                    for k, v in identity.items()
+                    if k not in {"research_context", "search_stage"}
+                }
+                if expected != canonical:
                     continue
-                try:
-                    at = datetime.fromisoformat(result.get("queried_at", ""))
-                    valid = at.tzinfo is not None and timedelta(0) <= datetime.now(
-                        timezone.utc
-                    ) - at <= timedelta(hours=24)
-                except (ValueError, TypeError):
-                    valid = False
-                if valid:
-                    return {**deepcopy(result), "cache_reused_from_job": job.id}
+                metadata = row.get("automation", {})
+                results = [
+                    metadata.get("search"),
+                    *reversed(metadata.get("search_history") or []),
+                ]
+                for result in results[:3]:
+                    if not isinstance(result, dict):
+                        continue
+                    stage = identity.get("search_stage", "EAN_EXACT")
+                    # An older generic query cannot stand in for a new exact-EAN stage.
+                    if (
+                        "search_stage" in identity
+                        and result.get("search_stage") != stage
+                    ):
+                        continue
+                    if result.get("search_stage", "EAN_EXACT") != stage:
+                        continue
+                    if "search_stage" in identity and (
+                        stage != "EAN_EXACT"
+                        or not (identity.get("barcode") or identity.get("gtin"))
+                    ):
+                        from .storage import digest
+
+                        if result.get("hint_fingerprint") != digest(
+                            identity.get("research_context", {})
+                        ):
+                            continue
+                    try:
+                        at = datetime.fromisoformat(result.get("queried_at", ""))
+                        valid = at.tzinfo is not None and timedelta(0) <= datetime.now(
+                            timezone.utc
+                        ) - at <= timedelta(hours=24)
+                    except (ValueError, TypeError):
+                        valid = False
+                    if valid:
+                        return {**deepcopy(result), "cache_reused_from_job": job.id}
         return self.provider.search(identity)

@@ -144,6 +144,7 @@ def test_ambiguous_or_secondary_search_results_are_exceptions_not_downloads(
                 "source_kind": r["source_kind"],
                 "official_verified": False,
                 "evidence_approved": False,
+                "score": 0, "identity_signals": [], "identity_blockers": [], "score_is_identity_proof": False,
             }
             for r in results
         ]

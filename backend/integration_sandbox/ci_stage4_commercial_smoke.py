@@ -352,6 +352,49 @@ class Stage4Commercial(unittest.TestCase):
                 self.assertFalse(any(r.get("blocked") for r in large["items"]))
                 print(f"PG18 UNIFIED FLOW catalogue=3200 selected=20 SELECTs={len(selects)} seconds={perf_counter()-started:.3f} provider_calls=0", flush=True)
 
+    def test_registered_reference_converts_in_place_and_reuses_original_pg18(self):
+        from sqlalchemy.orm import Session
+        from app.services.documental.local_documents import LocalDocuments
+        from app.services.documental.contracts import Incorporate
+        from app.services.documental.storage import Document
+        from app.services.documental.catalog_automation import CatalogAutomation
+        from app.services.documental.explicit_url_intake import import_explicit_url
+        from integration_sandbox.ci_stage3_pipeline_smoke import synthetic_page, parser_input
+        url = "https://fabricante-pg18.invalid/product/1/"
+        raw = synthetic_page("Lentejas prueba 1 250 g", "250 g")
+        downloads = []
+        def download(reference, hosts, *, max_bytes):
+            self.assertEqual(reference,url)
+            downloads.append(reference)
+            return raw, {"requested_url":url,"final_url":url,"host":"fabricante-pg18.invalid",
+                "robots_checked":True,"tls_hostname_verified":True,"network_enabled":True,
+                "redirects_followed":0,"sha256":sha256(raw).hexdigest(),"size":len(raw),
+                "acquired_at":datetime.now(timezone.utc).isoformat(),"request_count":2}
+        def importer(db,actor,**kwargs):
+            return import_explicit_url(db,actor,**kwargs,downloader=download,parser=parser_input)
+        class NoSearch:
+            def search(self,identity):
+                raise AssertionError("Known reference must avoid a paid search")
+        with Session(self.engine) as db:
+            service = LocalDocuments(db,self.actor)
+            case = service.research.dossier(self.ids[0])
+            first = service.incorporate(self.ids[0],Incorporate(kind="URL",expected_version=case.version,
+                reference_url=url,provenance_note="SYNTHETIC reference: not a downloaded original or human verification.",
+                authorized_local_processing=True),{})
+            did = first["incorporated_document_id"]
+            flow = CatalogAutomation(db,self.actor,NoSearch(),"fabricante-pg18.invalid",network_enabled=True)
+            job = flow.create(str(uuid4()),[self.ids[0]])
+            result = flow.step(job["id"],job["revision"],explicit_importer=importer)
+            self.assertEqual(result["items"][0]["document_id"],did)
+            doc = db.get(Document,did)
+            self.assertEqual(doc.version,2)
+            self.assertEqual(doc.history[0]["body"]["parse_status"],"REFERENCE_ONLY")
+            self.assertEqual(doc.body["source"]["review_state"],"PENDING")
+            self.assertEqual(result["search_requests"],0)
+            again = flow.create(str(uuid4()),[self.ids[0]])
+            flow.step(again["id"],again["revision"],explicit_importer=importer)
+            self.assertEqual(downloads,[url])
+
     def setUp(self):
         if MODE not in {"ci", "local"} or not TARGET:
             raise RuntimeError("Use guarded module entry point; no arbitrary database")
