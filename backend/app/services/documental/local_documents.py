@@ -420,7 +420,10 @@ def reader_available():
     config = get_settings()
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-            connection.settimeout(1)
+            # Each isolated child has an 8-second wall-clock alarm and the
+            # server may be busy with another child. Allow a bounded health
+            # response on CPU-throttled deployments without relaxing isolation.
+            connection.settimeout(12)
             connection.connect(config.kiki_document_parser_socket)
             body = b'{"operation":"health"}'
             connection.sendall(struct.pack("!I", len(body)) + body)
