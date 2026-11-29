@@ -196,3 +196,22 @@ def test_disabled_schedule_keeps_real_exceptions_visible(database):
         assert report["reason_counts"]["INCOMPLETE_FICHE"] == 1
         assert report["reason_counts"]["EVIDENCE_EXPIRED"] == 1
         assert db.scalar(select(EcommApiProductEdit)) is None
+
+
+def test_monthly_queue_includes_captured_tn_differences_without_any_remote_reads(database, monkeypatch):
+    from app.core.config import Settings
+    import app.core.config as config
+    monkeypatch.setattr(config,'get_settings',lambda:Settings(_env_file=None,tiendanube_store_id='123'))
+    with Session(database) as db:
+        from app.services.ecomm_api_product_workspace_service import EcommApiProductWorkspace
+        EcommApiProductWorkspace(db).save(IDENT,{"title":"Ficha sintética para comparar"},"DRAFT",0)
+        before = deepcopy(db.scalar(select(EcommApiProductEdit)).fields)
+        db.add(CatalogSnapshot(source='TN_DETAIL:123:876',payload=[{
+            'store_id':'123','ecomm_id':IDENT,'captured_at':NOW.isoformat(),
+            'product':{'name':{'es':'Contenido diferente sólo para la prueba'},'description':{'es':'Otra descripción'}}}]))
+        db.commit()
+        result=preview_periodic_review(db)
+        task=next(row for row in result['items'] if row['ecomm_id']==IDENT)
+        assert 'TN_CONTENT_DIFFERENCE' in task['reasons']
+        assert task['automatic_changes'] == 0
+        assert db.scalar(select(EcommApiProductEdit)).fields == before

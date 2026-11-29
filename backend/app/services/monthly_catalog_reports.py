@@ -259,6 +259,9 @@ TASK_LABELS = {
     "UNREVIEWED_PRODUCT": "Producto sin revisión general registrada",
     "INCOMPLETE_FICHE": "Completar la ficha comercial",
     "SOURCE_CHANGED": "Revisar hechos cuyo documento cambió",
+    "MASTER_VARIANT_CHANGED": "Revisar cambios de identidad o stock en la captura Ecomm-App",
+    "TN_CONTENT_DIFFERENCE": "Comparar ficha con los últimos valores capturados de Tiendanube",
+    "MEDIA_PERMISSION_REVIEW": "Revisar permisos multimedia ausentes, vencidos o revocados",
     "EVIDENCE_REVOKED": "Revisar evidencia revocada o rechazada",
     "EVIDENCE_EXPIRED": "Revalidar la antigüedad de la evidencia",
     "EVIDENCE_DATE_UNKNOWN": "Comprobar fecha de revisión de la fuente",
@@ -426,8 +429,12 @@ def preview_periodic_review(db, *, page=1, limit=20, _collect_all=False):
                 current is None or current != (fact.get("document_version"), fact.get("document_hash"), ident)
             )):
                 signals[ident].add("SOURCE_CHANGED")
+    _commercial_review_signals(db, signals)
     tasks, counts = [], Counter()
     for row in rows:
+        if row.get("image_present") or row.get("video_present"):
+            if any("MEDIA" in str(gap).upper() or "LICEN" in str(gap).upper() or "PERMISO" in str(gap).upper() for gap in row.get("gaps", [])):
+                signals[row["ecomm_id"]].add("MEDIA_PERMISSION_REVIEW")
         ident = row["ecomm_id"]
         reasons = set(signals[ident])
         if not latest:
@@ -469,3 +476,36 @@ def preview_periodic_review(db, *, page=1, limit=20, _collect_all=False):
         "execution": "ON_REQUEST_REVIEW_TASKS_NO_BACKGROUND_WORKER",
         "source_changes_scope": "ARCHIVED_DOCUMENT_VERSIONS_NOT_LIVE_WEB",
         "external_writes_enabled": False, "commercial_changes": 0, "facts_approved": 0}
+
+
+def _commercial_review_signals(db, signals):
+    """Compact local projections only; never calls a provider or edits a fiche."""
+    from app.database.models import EcommApiProductEdit
+    from app.core.config import get_settings
+    from app.services.editorial_batches.context import sources
+    from app.services.documental.source_intake_pipeline import identity_pin
+    catalog = sources(db)
+    for eid, previous in db.execute(select(EcommApiProductEdit.ecomm_id, EcommApiProductEdit.source_snapshot)):
+        current = catalog.get(eid)
+        if current and (identity_pin(previous) != identity_pin(current)
+                        or previous.get("stock_at_capture") != current.get("stock_at_capture")):
+            signals[eid].add("MASTER_VARIANT_CHANGED")
+    store = str(getattr(get_settings(), "tiendanube_store_id", ""))
+    if not store:
+        return
+    snapshot, edit = CatalogSnapshot, EcommApiProductEdit
+    mapping = {"title": "name", "description": "description", "brand": "brand", "seo_title": "seo_title", "seo_description": "seo_description"}
+    columns = [snapshot.payload[0]["ecomm_id"].as_string()]
+    for local, remote in mapping.items():
+        value = snapshot.payload[0]["product"][remote]
+        # Compare in SQL: no manufacturer text or remote HTML crosses the
+        # database boundary for the catalogue-wide monthly task index.
+        remote_value = value["es"].as_string() if remote != "brand" else value.as_string()
+        columns.append(edit.fields[local].as_string().is_distinct_from(remote_value))
+    query = select(*columns).join(edit, edit.ecomm_id == snapshot.payload[0]["ecomm_id"].as_string()).where(
+        snapshot.source.startswith("TN_DETAIL:" + store + ":")).limit(10001)
+    for index, row in enumerate(db.execute(query)):
+        if index >= 10000:
+            raise ValueError("La revisión supera 10.000 comparaciones de canal; acotar el catálogo antes de generar tareas")
+        if any(row[1:]):
+            signals[row[0]].add("TN_CONTENT_DIFFERENCE")

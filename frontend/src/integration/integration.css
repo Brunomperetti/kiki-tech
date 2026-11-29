@@ -638,3 +638,17 @@
   .k-gtin-head { flex-direction: column; gap: 3px; }
   .k-gtin-numbers b { font-size: 19px; }
 }
+
+/* The central journey reuses existing forms; long source quotes stay contained. */
+.commercial-flow, .commercial-flow article, .commercial-flow details { min-width: 0; }
+.commercial-flow .b-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+.commercial-flow pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.commercial-flow [aria-label="Revisión de productos del lote"] { display: grid; gap: 12px; }
+.commercial-flow article { overflow-wrap: anywhere; }
+.commercial-flow label { max-width: 100%; }
+.commercial-flow textarea, .commercial-flow select { box-sizing: border-box; max-width: 100%; }
+@media (max-width: 640px) {
+  .commercial-flow { padding: 10px; }
+  .commercial-flow .b-toolbar button { flex: 1 1 150px; }
+  .commercial-flow h4 { line-height: 1.5; }
+}

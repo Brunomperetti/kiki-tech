@@ -87,6 +87,10 @@ export function CommercialBulkReview({ids,csrf,disabled,onOpen}:{
         <summary>{row.name} · {row.presentation} · Ecomm {row.ecomm_id} · SKU {row.sku} · {row.state==="BLOCKED"?"Bloqueado":"Por revisar"}</summary>
         {row.reasons.map(reason=><p key={reason}>{reason}</p>)}
         <button type="button" disabled={busy} onClick={()=>onOpen(row.ecomm_id)}>Abrir ficha y evidencias</button>
+        {row.state!=="BLOCKED"&&<button type="button" disabled={busy||disabled} onClick={()=>{
+          if(!window.confirm("¿Revisaste los valores propuestos y todas sus citas? Esta decisión solo acepta contenido editorial para el borrador; no aprueba hechos ni licencias."))return;
+          setChoices(old=>({...old,[row.ecomm_id]:Object.fromEntries(Object.entries(row.fields).filter(([,v])=>v!.evidence_ids.length>0).map(([key,v])=>[key,{decision:"ACCEPTED",value:v!.value}]))}));setConfirmed(false);
+        }}>Aceptar campos respaldados que revisé</button>}
         {row.state!=="BLOCKED"&&<div className="b-scroll"><table><thead><tr><th>Campo</th><th>Actual</th><th>Propuesta y respaldo</th><th>Decisión</th></tr></thead><tbody>
           {Object.entries(row.fields).map(([key,value])=>{
             const field=key as Field, proposal=value!, choice=choices[row.ecomm_id]?.[field];

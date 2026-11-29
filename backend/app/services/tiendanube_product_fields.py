@@ -112,6 +112,9 @@ def linked_products(db, store, ident):
         data = row.diagnostics
         if data.get("target_product_id") and data.get("target_variant_id"):
             result.setdefault(data["target_product_id"], {"product_id": data["target_product_id"], "variant_id": data["target_variant_id"]})
+    from .tiendanube_native_link import verified_native_links
+    for link in verified_native_links(db, store, ident):
+        result.setdefault(link["product_id"], link)
     return list(result.values())
 
 

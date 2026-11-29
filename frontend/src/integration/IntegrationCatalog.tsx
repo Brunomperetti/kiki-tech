@@ -20,6 +20,7 @@ import {
   commercialViews,
   type CommercialView,
 } from "./CommercialViews";
+import { CommercialFlowPanel } from "./CommercialFlowPanel";
 import { BatchPanel } from "./BatchPanel";
 import { channelLabels } from "./channel-labels";
 import {
@@ -808,6 +809,7 @@ export function IntegrationCatalog() {
             }))}
           />
         </details>
+        {availableFeature("documents") && session && <CommercialFlowPanel onRefresh={()=>retry(v=>v+1)} ids={checked} csrf={session.csrf_token} disabled={!canWrite() || dirty || editorBusy || loading || !!selected} onFilter={value => update({filter:value, view:"", page:"", product:"", tab:""})} onOpen={(id,tab) => update({product:id,tab:tab||"Ficha"})} />}
         <section id="guide-audit" tabIndex={-1} className="i-more-metrics i-quality" aria-label="Calidad del catálogo">
           <h3>Auditoría real del inventario Ecomm-App</h3>
           <p className="s-count-note">

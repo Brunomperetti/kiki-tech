@@ -99,7 +99,9 @@ test("guardar, previsualizar, confirmar creación oculta y recuperar resultado s
   await expect(page.getByRole("region", { name: "Envíos controlados a Tiendanube" })).toContainText("Contenido enviado con confirmación");
   const current = page.getByRole("region", { name: "Envíos controlados a Tiendanube", exact: true });
   await expect(current.getByLabel("Operación", { exact: true })).toHaveValue("UPDATE_CONTENT");
-  await expect(current.getByLabel("Operación", { exact: true }).locator('option[value="CREATE_HIDDEN"]')).toBeDisabled();
+  // Playwright follows the enclosing label to the enabled select for this
+  // matcher; inspect the native option itself to verify creation is disabled.
+  await expect(current.getByLabel("Operación", { exact: true }).locator('option[value="CREATE_HIDDEN"]')).toHaveJSProperty("disabled", true);
   await expect(current.getByLabel("Producto creado previamente desde KIKI", { exact: true })).toHaveValue(receipt.target_product_id);
   const chooser = current.getByRole("group", { name: "Campos que serán enviados", exact: true });
   for (const checkbox of await chooser.getByRole("checkbox").all()) await expect(checkbox).not.toBeChecked();

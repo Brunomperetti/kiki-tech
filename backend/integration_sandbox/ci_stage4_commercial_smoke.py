@@ -285,6 +285,73 @@ def seed_document(db, actor, ident):
 
 
 class Stage4Commercial(unittest.TestCase):
+    def test_unified_commercial_flow_twenty_variants_background_and_restart(self):
+        from unittest.mock import patch
+        from sqlalchemy.orm import Session
+        from app.services.commercial_flow import CommercialFlow, CommercialFlowRunner
+        from app.services.documental.catalog_automation import CatalogAutomation
+        from app.services.documental.storage import Dossier
+        actor = SimpleNamespace(id=79)
+        config = self.settings.model_copy(update={
+            "kiki_editorial_executor_enabled": True,
+            "kiki_document_resumable_intake_enabled": True,
+            "tiendanube_store_id": "123",
+        })
+        class NoProvider:
+            def search(self, identity):
+                raise AssertionError("Archived exact-variant originals must avoid paid searches")
+        def make(db, user):
+            return CatalogAutomation(db, user, NoProvider(), "fabricante-sintetico.invalid")
+        with Session(self.engine) as db:
+            for ident in self.ids:
+                seed_document(db, self.actor, ident)
+        with patch("app.services.commercial_flow.automation", make), patch("app.services.commercial_flow.get_settings", lambda: config):
+            with Session(self.engine) as db:
+                flow = CommercialFlow(db, actor)
+                created = flow.create(str(uuid4()), self.ids, background=True)
+                paused = flow.control(created["id"], created["revision"], "pause")
+            runner = CommercialFlowRunner(lambda: Session(self.engine))
+            self.assertFalse(runner.tick())
+            with Session(self.engine) as db:
+                flow = CommercialFlow(db, actor)
+                flow.control(created["id"], paused["revision"], "resume")
+            # Destroy/recreate the runner between steps: no browser and no
+            # in-process checkpoint is needed to resume the same database job.
+            for _ in range(20):
+                self.assertTrue(CommercialFlowRunner(lambda: Session(self.engine)).tick())
+            self.assertFalse(runner.tick())
+            with Session(self.engine) as db:
+                flow = CommercialFlow(db, actor)
+                result = flow.detail(created["id"])
+                self.assertEqual(result["total"], 20)
+                self.assertEqual(result["search_requests"], 0)
+                self.assertEqual(result["automatic_fact_approvals"], 0)
+                self.assertFalse(any(r["state"] in {"PENDING", "RUNNING"} for r in result["items"]))
+                review = flow.inspect(created["id"])
+                self.assertEqual(len(review["items"]), 20)
+                self.assertTrue(all(not r.get("blocked") for r in review["items"]), review["items"])
+                self.assertTrue(all(r["coverage"]["total_fields"] == 18 for r in review["items"]))
+                self.assertTrue(all(db.get(Dossier, ident).facts for ident in self.ids))
+                from sqlalchemy import event, select
+                from app.database.models import CatalogSnapshot
+                from time import perf_counter
+                snapshot = db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == "ECOMM_APP_API_STAGE"))
+                snapshot.payload = captured_variants(3200)
+                db.commit()
+                selects = []
+                def trace(_conn, _cursor, statement, _params, _ctx, _many):
+                    if statement.lstrip().upper().startswith("SELECT"):
+                        selects.append(1)
+                event.listen(self.engine, "before_cursor_execute", trace)
+                started = perf_counter()
+                try:
+                    large = flow.inspect(created["id"])
+                finally:
+                    event.remove(self.engine, "before_cursor_execute", trace)
+                self.assertEqual(len(large["items"]),20)
+                self.assertFalse(any(r.get("blocked") for r in large["items"]))
+                print(f"PG18 UNIFIED FLOW catalogue=3200 selected=20 SELECTs={len(selects)} seconds={perf_counter()-started:.3f} provider_calls=0", flush=True)
+
     def setUp(self):
         if MODE not in {"ci", "local"} or not TARGET:
             raise RuntimeError("Use guarded module entry point; no arbitrary database")

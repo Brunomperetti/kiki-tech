@@ -22,6 +22,10 @@ def install(application, settings):
     cfg.tiendanube_access_token = SecretStr("SYNTHETIC-TN-NOT-A-CREDENTIAL")
     routes.get_settings = lambda: cfg
     service.get_settings = lambda: cfg
+    from app.services import commercial_flow
+    from app.api.routes import commercial_flow as commercial_routes
+    commercial_flow.get_settings = lambda: cfg
+    commercial_routes.get_settings = lambda: cfg
     products = []
     calls = []
     images = {}
@@ -39,6 +43,8 @@ def install(application, settings):
             if not product:
                 raise AssertionError("Unknown synthetic product")
             pid = product["id"]
+            if method == "GET" and len(parts) == 1:
+                return deepcopy(product)
             if method == "GET" and parts[1:] == ["variants"]:
                 return deepcopy(product["variants"])
             if method == "GET" and parts[1:] == ["images"]:
