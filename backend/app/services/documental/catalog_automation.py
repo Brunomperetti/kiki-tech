@@ -821,7 +821,14 @@ class CatalogAutomation:
             "download_attempts": _processing(row).get("download_attempts", 0),
             "http_requests_reported": _processing(row).get("http_requests_reported", 0),
         }
-        self.queue._update(job, rows, "INTERNAL_REFERENCES_REVISITED_NO_NETWORK")
+        # Recovery is offline. Pause the whole commercial job atomically so an
+        # already-authorized worker cannot start the new capture before resume.
+        action = "INTERNAL_REFERENCES_REVISITED_NO_NETWORK"
+        if rows[0]["automation"].get("commercial_flow"):
+            for current in rows:
+                current["automation"]["commercial_flow"]["paused"] = True
+            action = "COMMERCIAL_PAUSE"
+        self.queue._update(job, rows, action)
         return self.detail(ident)
 
     def select_source(self, ident, revision, ecomm_id, url, reason):

@@ -897,12 +897,7 @@ export function CommercialFlowPanel({
                                       csrf,
                                     );
                                     setJob(updated);
-                                    if (
-                                      !updated.background_available &&
-                                      !updated.commercial_flow.paused
-                                    )
-                                      await executeFallback(updated);
-                                    else await inspect(updated);
+                                    await inspect(updated);
                                   })
                                 }
                               >
@@ -910,9 +905,10 @@ export function CommercialFlowPanel({
                                 producto
                               </button>
                               <small>
-                                Usa referencias registradas de esta identidad,
-                                sin reiniciar intentos ni presupuesto. Sólo
-                                captura si el dominio está autorizado.
+                                Prepara la referencia sin consultas externas ni
+                                reiniciar intentos o presupuesto. El lote queda
+                                pausado; revisá la fuente y elegí Reanudar para
+                                autorizar la captura.
                               </small>
                             </>
                           )}
