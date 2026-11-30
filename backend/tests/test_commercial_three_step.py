@@ -385,3 +385,21 @@ def test_enhanced_copy_cites_brand_and_does_not_invent_composition():
     assert "sin azúcar" not in proposals["description"]["value"]
     assert "presentation" not in proposals
     assert "manufacturer" not in proposals
+
+
+def test_explicit_catalog_size_without_guessing_shipping_weight():
+    from app.services.commercial_cards import captured_facts, card_proposals
+    from app.services.documental.commercial_enrichment import explicit_presentation
+    assert explicit_presentation("VALERIANA X 50 GRS") == "50 g"
+    assert explicit_presentation("ACEITE 1,5 L") == "1,5 l"
+    assert explicit_presentation("CHOCOLATE 80%") is None
+    assert explicit_presentation("CAJA 12 x 50 g") is None
+    assert explicit_presentation("50 g o 100 g") is None
+    source = {"ecomm_id": "1", "product_name": "VALERIANA X 50 GRS", "variant_description": "VALERIANA X 50 GRS", "is_combo": False}
+    facts = captured_facts(source, [], enhanced=True)
+    assert next(f["value"] for f in facts if f["field"] == "presentation") == "50 g"
+    p, _ = card_proposals(facts, enhanced=True)
+    assert p["presentation"]["value"] == "50 g"
+    assert p["title"]["value"].lower().count("50") == 1
+    assert "weight" not in p
+    assert p["seo_keywords"]["value"]

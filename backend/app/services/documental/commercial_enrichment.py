@@ -1,4 +1,6 @@
 """Commercial wording and category proposals; never create factual evidence."""
+import re
+
 from .commercial_secondary import tokens, host_of
 
 
@@ -73,3 +75,19 @@ def reference_links(source, results, brand=None):
         rows.append({"url": r["url"], "title": str(r.get("title", ""))[:300],
                      "kind": "Referencia por EAN" if r.get("score", 0) >= 60 else "Posible fuente de marca; identidad pendiente"})
     return rows[:6]
+
+
+def explicit_presentation(name):
+    """A declared net size in the catalogue name, not an inferred shipping weight."""
+    text = str(name or "").casefold()
+    if re.search(r"\b(?:pack|combo|caja|display|lote|surtido)\b|\b\d+\s*[x×]\s*\d", text):
+        return None
+    pattern = r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(kilogramos?|kg|gramos?|grs?|g|mililitros?|ml|litros?|lts?|l)\b"
+    units = {"kilogramo": "kg", "kilogramos": "kg", "kg": "kg", "gramo": "g", "gramos": "g", "gr": "g", "grs": "g", "g": "g", "mililitro": "ml", "mililitros": "ml", "ml": "ml", "litro": "l", "litros": "l", "lt": "l", "lts": "l", "l": "l"}
+    matches = {(number.replace(",", "."), units[unit]) for number, unit in re.findall(pattern, text)}
+    if len(matches) != 1:
+        return None
+    number, unit = next(iter(matches))
+    if not 0 < float(number) <= 100000:
+        return None
+    return number.replace(".", ",") + " " + unit

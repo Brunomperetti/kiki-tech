@@ -21,7 +21,7 @@ from app.services.ecomm_api_product_workspace_service import (
 from app.services.tiendanube_product_fields import option_snapshot
 from app.core.config import get_settings
 from app.services.documental.commercial_secondary import secondary_brand, search_references, tokens
-from app.services.documental.commercial_enrichment import commercial_title, usage_clause, suggest_categories, reference_links
+from app.services.documental.commercial_enrichment import commercial_title, usage_clause, suggest_categories, reference_links, explicit_presentation
 
 
 class PendingPreview(Research):
@@ -41,7 +41,7 @@ class PendingPreview(Research):
         )
 
 
-def captured_facts(source, documentary):
+def captured_facts(source, documentary, *, enhanced=False):
     """Identity from the exact API variant; never parent codes or channel guesses."""
     result = deepcopy(documentary)
     present = {r["field"] for r in result}
@@ -52,8 +52,10 @@ def captured_facts(source, documentary):
         ("manufacturer", "manufacturer"),
     ):
         value = source.get(key)
-        if field == "presentation" and tokens(value) == tokens(source.get("product_name")):
-            continue
+        if field == "presentation" and (not value or tokens(value) == tokens(source.get("product_name"))):
+            value = explicit_presentation(source.get("product_name")) if enhanced and source.get("is_combo") is False and source.get("parent_is_combo") is not True else None
+            if not value:
+                continue
         if field not in present and isinstance(value, str) and value.strip():
             result.append(
                 {
@@ -75,7 +77,8 @@ def card_proposals(facts, *, enhanced=False):
     if not name:
         return proposals, missing
     presentation = next((f for f in facts if f["field"] == "presentation"), None)
-    if presentation and tokens(presentation["value"]) != tokens(name["value"]):
+    distinct_presentation = presentation and tokens(presentation["value"]) != tokens(name["value"])
+    if distinct_presentation and not enhanced:
         return proposals, missing
     title = " ".join(name["value"].split())
     if title.isupper():
@@ -88,7 +91,7 @@ def card_proposals(facts, *, enhanced=False):
         title = title[:1].upper() + title[1:]
     if not title:
         return proposals, missing
-    if presentation:
+    if presentation and not distinct_presentation:
         # A repeated documented presentation is not a second title.
         proposals.pop("presentation", None)
     brand = next((f for f in facts if f["field"] == "brand"), None)
@@ -98,6 +101,14 @@ def card_proposals(facts, *, enhanced=False):
         if improved != title:
             title_ids.append(brand["id"])
             title = improved
+    if enhanced and distinct_presentation:
+        size = presentation["value"]
+        if (" " + " ".join(tokens(size)) + " ") not in (" " + " ".join(tokens(title)) + " ") and explicit_presentation(title) != explicit_presentation(size):
+            title += " · " + size
+            title_ids.append(presentation["id"])
+        elif (" " + " ".join(tokens(size)) + " ") not in (" " + " ".join(tokens(title)) + " ") and not explicit_presentation(size):
+            title += " · " + size
+            title_ids.append(presentation["id"])
     lead = title.rstrip(".") + "."
     lines, ids = [lead], list(title_ids)
     if brand and " ".join(tokens(brand["value"])) not in " ".join(tokens(title)):
@@ -111,10 +122,17 @@ def card_proposals(facts, *, enhanced=False):
     if details:
         lines.extend(details["value"].splitlines())
         ids.extend(details["evidence_ids"])
+    title_clauses = title.split(" · ") if enhanced else [title]
+    if enhanced and "seo_keywords" not in proposals:
+        keyword_values = list(dict.fromkeys([name["value"], *([brand["value"]] if brand else []), *([presentation["value"]] if distinct_presentation else [])]))
+        keyword_value = ", ".join(keyword_values)
+        if len(keyword_value) <= TEXT_LIMITS["seo_keywords"]:
+            keyword_ids = [name["id"], *([brand["id"]] if brand else []), *([presentation["id"]] if distinct_presentation else [])]
+            proposals["seo_keywords"] = {"value": keyword_value, "evidence_ids": keyword_ids, "clauses": [keyword_value]}
     for key, value, evidence_ids, clauses in (
-        ("title", title, title_ids, title.split(" · ")),
-        ("short_title", title, title_ids, title.split(" · ")),
-        ("seo_title", title, title_ids, title.split(" · ")),
+        ("title", title, title_ids, title_clauses),
+        ("short_title", title, title_ids, title_clauses),
+        ("seo_title", title, title_ids, title_clauses),
         ("description", "\n".join(lines), ids, lines),
         ("short_description", "\n".join(lines[:2]), ids[:2] if brand else [name["id"]], lines[:2]),
         ("seo_description", "\n".join(lines[:2]), ids[:2] if brand else [name["id"]], lines[:2]),
@@ -152,14 +170,14 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         for f in item.facts
         if f["state"] in {"PENDING", "APPROVED"} and not research.blockers(item, f)
     ]
-    facts = captured_facts(source, eligible)
+    prior_approval = (row.get("automation", {}).get("commercial_flow") or {}).get("card_approval")
+    enhanced = not prior_approval or prior_approval.get("editorial_schema") == 2
+    facts = captured_facts(source, eligible, enhanced=enhanced)
     secondary = None
     if not saved["fields"].get("brand") and not any(f["field"] == "brand" for f in facts):
         secondary = secondary_brand(source, search_references(row))
         if secondary:
             facts.append(secondary)
-    prior_approval = (row.get("automation", {}).get("commercial_flow") or {}).get("card_approval")
-    enhanced = not prior_approval or prior_approval.get("editorial_schema") == 2
     proposed, missing = card_proposals(facts, enhanced=enhanced)
     # A name alone can support a partial title, never an inferred presentation.
     if "title" not in proposed and source.get("product_name"):
@@ -441,7 +459,7 @@ def approve(flow, ident, choices):
             if (
                 required
                 - {f["id"] for f in authorized}
-                - {f["id"] for f in captured_facts(sources(flow.db)[eid], [])}
+                - {f["id"] for f in captured_facts(sources(flow.db)[eid], [], enhanced=before["editorial_schema"] == 2)}
                 - ({before["secondary"]["id"]} if before.get("secondary") else set())
             ):
                 raise ValueError(
