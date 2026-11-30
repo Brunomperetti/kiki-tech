@@ -41,6 +41,7 @@ test.beforeEach(async ({ page, context }) => {
     .fill("solo-datos-sinteticos");
   await page.getByRole("button", { name: "Ingresar", exact: true }).click();
   await expect(page.locator("[data-ecomm-id]").first()).toBeVisible();
+  await page.locator("#guide-operations > summary").click();
   await page.getByRole("button", { name: "Operaciones", exact: true }).click();
   await page
     .getByText("Revisión periódica y pendientes", { exact: true })

@@ -302,6 +302,11 @@ def test_commercial_routes_enforce_auth_csrf_and_closed_contracts(engine, monkey
     with TestClient(app) as client:
         root = "/api/ecomm-app/workspace/commercial-flow"
         assert client.get(root).status_code == 401
+        job_url = root + "/" + str(uuid4())
+        assert client.get(job_url + "/cards").status_code == 401
+        assert client.post(job_url + "/cards/approve", json={"confirm": True, "items": [{
+            "ecomm_id": IDENT, "expected_fingerprint": "a" * 64, "fields": {},
+            "reason": "Decisión SINTÉTICA sin CSRF; no debe aprobarse."}]}).status_code == 403
         assert (
             client.post(
                 root,
@@ -397,6 +402,10 @@ def test_central_review_exposes_18_fields_then_explicit_source_and_fact_review(
         after = service.inspect(job["id"])["items"][0]
         assert after["proposal"]["available"]
         assert after["proposal"]["fields"]["title"]["evidence_ids"]
+        assert "history" not in after["proposal"]
+        assert all("history" not in fact and fact["quote"] for fact in after["facts"])
+        assert all("sections" not in doc["body"] and doc["body"]["original"]["sha256"] for doc in after["documents"])
+        assert research.dossier(IDENT).history  # persistent audit remains intact
         assert (
             after["workspace_version"] == 0
         )  # A proposal cannot save/approve an editor automatically.

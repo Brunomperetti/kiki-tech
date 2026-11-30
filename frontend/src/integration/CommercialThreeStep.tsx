@@ -1,0 +1,859 @@
+import { useEffect, useRef, useState } from "react";
+import { request } from "./catalog-adapter";
+import "./commercial-three-step.css";
+import type { EcommEditableFields } from "../types/ecomm-app";
+
+const root = "/api/ecomm-app/workspace/commercial-flow";
+type Job = {
+  id: string;
+  revision: number;
+  background_available: boolean;
+  items: { state: string; ecomm_id: string }[];
+  commercial_flow: {
+    simple?: boolean;
+    paused: boolean;
+    send_batch?: { state: string };
+  };
+};
+type Card = {
+  ecomm_id: string;
+  fingerprint: string;
+  approved: boolean;
+  workspace_version: number;
+  identity: { product_name: string; variant_description: string; sku: string };
+  fields: EcommEditableFields;
+  current: EcommEditableFields;
+  changes: Record<string, { value: unknown }>;
+  missing_fields: string[];
+  category_options: { id: number; name: string; parent: number | null }[];
+  category_suggestion_ids: number[];
+  send_media_fields: string[];
+  send_fields: string[];
+  pending_send: string[];
+  blockers: string[];
+  research_error?: string;
+  source_notice: string;
+  citations: {
+    id: string;
+    field: string;
+    value: string;
+    quote: string;
+    location: string;
+    url?: string;
+    source_pending: boolean;
+  }[];
+};
+type Receipt = {
+  id: number;
+  ecomm_id: string;
+  state: string;
+  operation: string;
+  target_product_id?: string;
+  product_admin_url?: string;
+  blockers?: string[];
+  reason?: string;
+  pending_operations?: unknown[];
+  field_plan?: {
+    product: Record<string, unknown>;
+    missing_optional?: string[];
+  };
+  payload_preview?: unknown;
+};
+const names: Record<string, string> = {
+  title: "Título",
+  short_title: "Título corto",
+  description: "Descripción",
+  short_description: "Descripción corta",
+  brand: "Marca",
+  manufacturer: "Fabricante",
+  presentation: "Presentación",
+  details: "Características",
+  category: "Categoría",
+  subcategory: "Subcategoría",
+  seo_title: "Título SEO",
+  seo_description: "Descripción SEO",
+  seo_keywords: "Palabras clave",
+  attributes: "Atributos",
+  media: "Imágenes y videos",
+};
+const statuses: Record<string, string> = {
+  SUCCEEDED: "Enviado",
+  PARTIAL: "Envío parcial",
+  UNKNOWN: "Resultado incierto: no repetir",
+  RUNNING: "Enviando",
+  FAILED: "Rechazo confirmado",
+  PREVIEW: "Listo para enviar",
+  BLOCKED: "Requiere atención",
+};
+
+export function CommercialThreeStep({
+  ids,
+  csrf,
+  disabled,
+  launch = 0,
+  onRefresh,
+}: {
+  ids: Set<string>;
+  csrf: string;
+  disabled: boolean;
+  launch?: number;
+  onRefresh: () => void;
+}) {
+  const [job, setJob] = useState<Job>();
+  const [cards, setCards] = useState<Card[]>([]);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [edits, setEdits] = useState<Record<string, Record<string, unknown>>>(
+    {},
+  );
+  const [editing, setEditing] = useState<Set<string>>(new Set());
+  const [categories, setCategories] = useState<Record<string, number[]>>({});
+  const [selected, setSelected] = useState<string[]>([]);
+  const [preview, setPreview] = useState<{
+    items: Receipt[];
+    blocked: Receipt[];
+    fingerprint: string;
+  }>();
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const alive = useRef(true),
+    polling = useRef(false),
+    dirty = useRef(false);
+  const categoryTouched = useRef(new Set<string>());
+  const requestKey = useRef<{ selection: string; key: string }>();
+  const completed =
+    !!job && !job.items.some((r) => ["PENDING", "RUNNING"].includes(r.state));
+  async function api(path: string, body?: unknown) {
+    const response = await request(
+      path,
+      body === undefined
+        ? {}
+        : {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": csrf,
+            },
+            body: JSON.stringify(body),
+          },
+    );
+    const data = await response.json();
+    if (!response.ok)
+      throw new Error(
+        typeof data.detail === "string"
+          ? data.detail
+          : "No se completó la operación. Revisá el resultado antes de repetir.",
+      );
+    return data;
+  }
+  async function loadCards(current: Job) {
+    const data = await api(`${root}/${current.id}/cards`);
+    if (!alive.current) return;
+    setCards(data.items);
+    setJob(data.job);
+    setCategories(
+      Object.fromEntries(
+        (data.items as Card[]).map((r) => [
+          r.ecomm_id,
+          r.fields.tiendanube?.categories
+            ? r.fields.tiendanube.categories.split(",").map(Number)
+            : r.category_suggestion_ids,
+        ]),
+      ),
+    );
+    setSelected(
+      (data.items as Card[]).filter((r) => r.approved).map((r) => r.ecomm_id),
+    );
+    if (data.job.commercial_flow.send_batch) {
+      const review = await api(`${root}/${current.id}/review`);
+      if (alive.current)
+        setReceipts(
+          review.items.flatMap(
+            (r: { submissions?: Receipt[] }) =>
+              r.submissions?.slice(0, 1) || [],
+          ),
+        );
+    }
+  }
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      if (alive.current) setError((e as Error).message);
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }
+  useEffect(() => {
+    alive.current = true;
+    void api(root)
+      .then(async (data) => {
+        const previous = (data.items as Job[]).find(
+          (r) =>
+            r.commercial_flow.simple &&
+            (!ids.size ||
+              (r.items.length === ids.size &&
+                r.items.every((v) => ids.has(v.ecomm_id)))),
+        );
+        if (previous && alive.current) {
+          setJob(previous);
+          await loadCards(previous);
+        }
+      })
+      .catch((e) => {
+        if (alive.current) setError(e.message);
+      });
+    const warn = (e: BeforeUnloadEvent) => {
+      if (dirty.current) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      alive.current = false;
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, []);
+  useEffect(() => {
+    if (launch)
+      document
+        .getElementById("commercial-three-step")
+        ?.scrollIntoView({ block: "start" });
+  }, [launch]);
+  useEffect(() => {
+    if (
+      !job ||
+      job.commercial_flow.paused ||
+      (completed && job.commercial_flow.send_batch?.state !== "QUEUED")
+    )
+      return;
+    const timer = window.setInterval(async () => {
+      if (polling.current || busy || dirty.current) return;
+      polling.current = true;
+      try {
+        let next = (await api(`${root}/${job.id}`)) as Job;
+        if (!next.background_available && !next.commercial_flow.paused) {
+          const action =
+            next.commercial_flow.send_batch?.state === "QUEUED"
+              ? "dispatch"
+              : next.items.some((r) => ["PENDING", "RUNNING"].includes(r.state))
+                ? "step"
+                : null;
+          if (action)
+            next = await api(`${root}/${job.id}/control/${action}`, {
+              expected_revision: next.revision,
+              confirm: true,
+            });
+        }
+        if (!alive.current) return;
+        setJob(next);
+        if (!next.items.some((r) => ["PENDING", "RUNNING"].includes(r.state))) {
+          await loadCards(next);
+        }
+      } catch (e) {
+        if (alive.current) setError((e as Error).message);
+      } finally {
+        polling.current = false;
+      }
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [job?.id, job?.revision, completed, busy]);
+  async function complete() {
+    if (
+      dirty.current &&
+      !window.confirm(
+        "Hay ediciones sin aprobar. ¿Descartarlas y completar la nueva selección?",
+      )
+    )
+      return;
+    const selection = [...ids].sort().join(",");
+    if (requestKey.current?.selection !== selection)
+      requestKey.current = { selection, key: crypto.randomUUID() };
+    const data = await api(root, {
+      request_key: requestKey.current.key,
+      ecomm_ids: [...ids],
+      background: true,
+      simple: true,
+      confirm: true,
+    });
+    requestKey.current = undefined;
+    categoryTouched.current.clear();
+    setJob(data);
+    setConfirm(false);
+    setEditing(new Set());
+    setEdits({});
+    dirty.current = false;
+    setPreview(undefined);
+    setReceipts([]);
+    setMessage("");
+    await loadCards(data);
+  }
+  async function approve(chosen: Card[]) {
+    if (
+      !job ||
+      !chosen.length ||
+      !window.confirm(
+        `¿Aprobar ${chosen.length} fichas con los datos, fuentes y citas mostrados? Se guardarán como borradores; no se otorgan permisos multimedia ni se publica.`,
+      )
+    )
+      return;
+    const result = await api(`${root}/${job.id}/cards/approve`, {
+      confirm: true,
+      items: chosen.map((r) => ({
+        ecomm_id: r.ecomm_id,
+        expected_fingerprint: r.fingerprint,
+        fields:
+          edits[r.ecomm_id] ||
+          Object.fromEntries(
+            Object.entries(r.changes).map(([key, value]) => [key, value.value]),
+          ),
+        category_ids:
+          categoryTouched.current.has(r.ecomm_id) ||
+          !r.current.tiendanube?.categories
+            ? categories[r.ecomm_id] || []
+            : undefined,
+        reason:
+          "Revisé la ficha visual, la identidad, las fuentes y las citas mostradas; apruebo únicamente estos datos para el borrador comercial.",
+      })),
+    });
+    const failures = result.items.filter(
+      (r: { state: string }) => r.state === "CONFLICT",
+    );
+    const failedIds = new Set<string>(
+      failures.map((r: { ecomm_id: string }) => r.ecomm_id),
+    );
+    const retained = Object.fromEntries(
+      Object.entries(edits).filter(([id]) => failedIds.has(id)),
+    );
+    setEditing((old) => new Set([...old].filter((id) => failedIds.has(id))));
+    setEdits(retained);
+    dirty.current = Object.keys(retained).length > 0;
+    categoryTouched.current = new Set(
+      [...categoryTouched.current].filter((id) => failedIds.has(id)),
+    );
+    setPreview(undefined);
+    await loadCards(job);
+    if (failedIds.size)
+      setCategories((old) => ({
+        ...old,
+        ...Object.fromEntries(
+          Object.entries(categories).filter(([id]) => failedIds.has(id)),
+        ),
+      }));
+    setMessage(
+      `${result.items.length - failures.length} fichas aprobadas y guardadas.`,
+    );
+    if (failures.length)
+      setError(
+        failures
+          .map(
+            (r: { ecomm_id: string; reason: string }) =>
+              `${r.ecomm_id}: ${r.reason}`,
+          )
+          .join(" · "),
+      );
+  }
+  async function prepare() {
+    if (!job) return;
+    const data = await api(`${root}/${job.id}/sends/preview`, {
+      request_key: crypto.randomUUID(),
+      confirm: true,
+      items: selected.map((id) => ({
+        ecomm_id: id,
+        selected_fields:
+          cards.find((r) => r.ecomm_id === id)?.send_fields || [],
+        reason:
+          "Revisé y aprobé esta ficha, su identidad y el destino. Enviar sólo contenido disponible; conservar precios, stock y campos no seleccionados.",
+      })),
+    });
+    setPreview(data);
+  }
+  async function send() {
+    if (
+      !job ||
+      !preview ||
+      !window.confirm(
+        `¿Enviar ${preview.items.length} fichas a los destinos mostrados? Los productos nuevos quedarán ocultos. No se modifican precios ni stock.`,
+      )
+    )
+      return;
+    let result;
+    try {
+      result = await api(`${root}/${job.id}/sends/confirm`, {
+        receipt_ids: preview.items.map((r) => r.id),
+        expected_fingerprint: preview.fingerprint,
+        confirm: true,
+      });
+    } catch (error) {
+      // Inspect the durable receipt after a lost response; never resend it.
+      const current = (await api(`${root}/${job.id}`)) as Job;
+      setJob(current);
+      if (current.commercial_flow.send_batch) {
+        setPreview(undefined);
+        await loadCards(current);
+      }
+      throw error;
+    }
+    setReceipts(result.items);
+    setPreview(undefined);
+    await loadCards(job);
+    onRefresh();
+  }
+  const eligible = cards.filter(
+    (r) => (!r.approved || editing.has(r.ecomm_id)) && !r.blockers.length,
+  );
+  return (
+    <section
+      id="commercial-three-step"
+      className="commercial-simple"
+      aria-label="Completar, aprobar y enviar productos"
+      data-testid="commercial-three-step"
+    >
+      <header>
+        <div>
+          <span className="commercial-eyebrow">KIKI · Gestión comercial</span>
+          <h2>De tu catálogo a Tiendanube</h2>
+        </div>
+        <span className="commercial-count">
+          {ids.size} seleccionados · máximo 20
+        </span>
+      </header>
+      <ol className="commercial-steps">
+        <li className={!job ? "active" : ""}>
+          <b>1</b> Completar productos
+        </li>
+        <li className={job && !cards.some((r) => r.approved) ? "active" : ""}>
+          <b>2</b> Aprobar fichas
+        </li>
+        <li className={cards.some((r) => r.approved) ? "active" : ""}>
+          <b>3</b> Enviar a Tiendanube
+        </li>
+      </ol>
+      <section
+        aria-label="1. Completar productos"
+        className="commercial-step-section"
+      >
+        <div className="commercial-step-heading">
+          <h3>1. Completar productos</h3>
+          <button
+            className="d-primary"
+            disabled={
+              disabled ||
+              busy ||
+              !ids.size ||
+              ids.size > 20 ||
+              job?.commercial_flow.send_batch?.state === "QUEUED" ||
+              (!!job && !completed)
+            }
+            onClick={() => setConfirm(true)}
+          >
+            Completar productos
+          </button>
+        </div>
+        {!ids.size && <p>Seleccioná productos en la tabla para comenzar.</p>}
+        {ids.size > 20 && <p>Seleccioná hasta 20 productos.</p>}
+        {confirm && (
+          <div
+            className="commercial-confirm"
+            role="region"
+            aria-label="Confirmar alcance de completar productos"
+          >
+            <p>
+              Completar {ids.size} productos con datos y fuentes autorizadas. Se
+              mantienen los límites de consumo existentes. No se envía nada a la
+              tienda.
+            </p>
+            <div className="b-toolbar">
+              <button
+                className="d-primary"
+                disabled={busy || disabled}
+                onClick={() => void run(complete)}
+              >
+                Confirmar y completar
+              </button>
+              <button onClick={() => setConfirm(false)}>Cancelar</button>
+            </div>
+          </div>
+        )}
+        {job && !completed && (
+          <p role="status">
+            Completando productos…{" "}
+            {
+              job.items.filter((r) => !["PENDING", "RUNNING"].includes(r.state))
+                .length
+            }
+            /{job.items.length}
+          </p>
+        )}
+        {job?.commercial_flow.paused && (
+          <p role="status">
+            Trabajo pausado. El presupuesto o una pausa previa requieren
+            revisión en herramientas avanzadas.
+          </p>
+        )}
+      </section>
+      {error && <p role="alert">{error}</p>}
+      {message && <p role="status">{message}</p>}
+      <section
+        aria-label="2. Aprobar fichas"
+        className="commercial-step-section"
+      >
+        <div className="commercial-step-heading">
+          <h3>2. Aprobar fichas</h3>
+          <button
+            disabled={disabled || busy || !completed || !eligible.length}
+            onClick={() => void run(() => approve(eligible))}
+          >
+            Aprobar {eligible.length || "las"} fichas
+          </button>
+        </div>
+        {!job && <p>Las fichas aparecerán aquí listas para revisar.</p>}
+        <div className="commercial-card-grid">
+          {cards.map((row) => (
+            <article
+              className="commercial-card"
+              key={row.ecomm_id}
+              data-testid={`simple-card-${row.ecomm_id}`}
+            >
+              <header>
+                <div>
+                  <h4>{row.identity.product_name}</h4>
+                  <p>
+                    {row.identity.variant_description} · SKU {row.identity.sku}
+                  </p>
+                  <small>Ecomm ID {row.ecomm_id}</small>
+                </div>
+                <span
+                  className={
+                    row.approved ? "commercial-approved" : "commercial-pending"
+                  }
+                >
+                  {row.approved
+                    ? "Aprobada"
+                    : row.blockers.length
+                      ? "Revisar identidad"
+                      : "Por aprobar"}
+                </span>
+              </header>
+              {row.blockers.map((b) => (
+                <p role="status" key={b}>
+                  {b}
+                </p>
+              ))}
+              {row.approved && !editing.has(row.ecomm_id) && (
+                <button
+                  type="button"
+                  disabled={busy || disabled}
+                  onClick={() =>
+                    setEditing((old) => new Set([...old, row.ecomm_id]))
+                  }
+                >
+                  Editar ficha
+                </button>
+              )}
+              <div className="commercial-card-fields">
+                {[
+                  "title",
+                  "short_description",
+                  "description",
+                  "brand",
+                  "manufacturer",
+                  "presentation",
+                  "details",
+                  "category",
+                  "subcategory",
+                  "seo_title",
+                  "seo_description",
+                ].map((key) => {
+                  const value = (edits[row.ecomm_id]?.[key] ??
+                    row.fields[key as keyof EcommEditableFields]) as string;
+                  const proposed = !!row.changes[key];
+                  return (
+                    <label key={key}>
+                      {names[key]}
+                      {proposed ? <small> · Propuesta</small> : null}
+                      <textarea
+                        aria-label={`${names[key]} ${row.ecomm_id}`}
+                        rows={key === "description" ? 3 : 1}
+                        value={value || ""}
+                        placeholder="Pendiente"
+                        readOnly={
+                          (!proposed &&
+                            !row.current[key as keyof EcommEditableFields]) ||
+                          (row.approved && !editing.has(row.ecomm_id))
+                        }
+                        disabled={busy}
+                        onChange={(e) => {
+                          dirty.current = true;
+                          setPreview(undefined);
+                          setEdits((old) => ({
+                            ...old,
+                            [row.ecomm_id]: {
+                              ...Object.fromEntries(
+                                Object.entries(row.changes).map(([k, v]) => [
+                                  k,
+                                  v.value,
+                                ]),
+                              ),
+                              ...old[row.ecomm_id],
+                              [key]: e.target.value,
+                            },
+                          }));
+                        }}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="commercial-card-fields">
+                <label>
+                  Categoría Tiendanube
+                  <select
+                    aria-label={`Categoría Tiendanube ${row.ecomm_id}`}
+                    disabled={
+                      busy ||
+                      (row.approved && !editing.has(row.ecomm_id)) ||
+                      !row.category_options.length
+                    }
+                    value={categories[row.ecomm_id]?.[0] || ""}
+                    onChange={(e) => {
+                      dirty.current = true;
+                      categoryTouched.current.add(row.ecomm_id);
+                      setCategories((old) => ({
+                        ...old,
+                        [row.ecomm_id]: e.target.value
+                          ? [Number(e.target.value)]
+                          : [],
+                      }));
+                    }}
+                  >
+                    <option value="">Pendiente · enviar sin categoría</option>
+                    {row.category_options
+                      .filter((c) => !c.parent)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  Subcategoría Tiendanube
+                  <select
+                    aria-label={`Subcategoría Tiendanube ${row.ecomm_id}`}
+                    disabled={
+                      busy ||
+                      (row.approved && !editing.has(row.ecomm_id)) ||
+                      !categories[row.ecomm_id]?.[0]
+                    }
+                    value={categories[row.ecomm_id]?.[1] || ""}
+                    onChange={(e) => {
+                      dirty.current = true;
+                      categoryTouched.current.add(row.ecomm_id);
+                      setCategories((old) => ({
+                        ...old,
+                        [row.ecomm_id]: [
+                          old[row.ecomm_id][0],
+                          ...(e.target.value ? [Number(e.target.value)] : []),
+                        ],
+                      }));
+                    }}
+                  >
+                    <option value="">Sin subcategoría</option>
+                    {row.category_options
+                      .filter((c) => c.parent === categories[row.ecomm_id]?.[0])
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </div>
+              <p className="commercial-missing">
+                {row.current.tiendanube?.categories && (
+                  <>
+                    Categorías guardadas:{" "}
+                    {row.current.tiendanube.categories
+                      .split(",")
+                      .map(
+                        (id) =>
+                          row.category_options.find((c) => c.id === Number(id))
+                            ?.name || id,
+                      )
+                      .join(" · ")}
+                    . Se conservan si no las cambiás.
+                    <br />
+                  </>
+                )}
+                {row.missing_fields.length} datos pendientes · Se puede enviar
+                una ficha parcial como producto oculto.
+              </p>
+              {row.pending_send.map((reason) => (
+                <p className="commercial-missing" key={reason}>
+                  {reason}
+                </p>
+              ))}
+              {row.research_error && (
+                <p className="commercial-missing">
+                  No se recuperó toda la documentación. Se conserva la
+                  información disponible.
+                </p>
+              )}
+              <div className="commercial-media">
+                <b>Imágenes y videos</b>
+                <p>
+                  {row.fields.media.length
+                    ? `${row.fields.media.length} recursos asociados; el envío exige permisos vigentes.`
+                    : "Sin recursos autorizados disponibles."}
+                </p>
+              </div>
+              {row.citations.length > 0 && (
+                <details className="commercial-citations">
+                  <summary>
+                    Fuentes de los datos · {row.citations.length}
+                  </summary>
+                  <p>{row.source_notice}</p>
+                  {row.citations.map((c) => (
+                    <blockquote key={c.id}>
+                      <b>
+                        {c.field}: {c.value}
+                      </b>
+                      <p>«{c.quote}»</p>
+                      <small>
+                        {c.url} · {c.location}
+                        {c.source_pending
+                          ? " · Se revisa al aprobar esta ficha"
+                          : ""}
+                      </small>
+                    </blockquote>
+                  ))}
+                </details>
+              )}
+              <button
+                className="d-primary"
+                disabled={
+                  disabled ||
+                  busy ||
+                  !completed ||
+                  (row.approved && !editing.has(row.ecomm_id)) ||
+                  !!row.blockers.length
+                }
+                onClick={() => void run(() => approve([row]))}
+              >
+                {row.approved
+                  ? editing.has(row.ecomm_id)
+                    ? "Aprobar cambios"
+                    : "Aprobada y guardada"
+                  : "Aprobar ficha"}
+              </button>
+            </article>
+          ))}
+        </div>
+      </section>
+      <section
+        aria-label="3. Enviar a Tiendanube"
+        className="commercial-step-section"
+      >
+        <div className="commercial-step-heading">
+          <h3>3. Enviar a Tiendanube</h3>
+          <button
+            className="d-primary"
+            disabled={disabled || busy || !selected.length || dirty.current}
+            onClick={() => void run(prepare)}
+          >
+            Enviar a Tiendanube
+          </button>
+        </div>
+        {cards
+          .filter((r) => r.approved)
+          .map((r) => (
+            <label className="commercial-send-choice" key={r.ecomm_id}>
+              <input
+                type="checkbox"
+                checked={selected.includes(r.ecomm_id)}
+                onChange={(e) => {
+                  setSelected((old) =>
+                    e.target.checked
+                      ? [...old, r.ecomm_id]
+                      : old.filter((v) => v !== r.ecomm_id),
+                  );
+                  setPreview(undefined);
+                }}
+              />
+              {r.fields.title || r.identity.product_name}
+            </label>
+          ))}
+        {!cards.some((r) => r.approved) && (
+          <p>Aprobá las fichas que querés enviar.</p>
+        )}
+        {preview && (
+          <div aria-label="Confirmación de envío a Tiendanube">
+            {preview.blocked.map((r) => (
+              <p key={r.ecomm_id} role="status">
+                {r.ecomm_id}: {r.reason || r.blockers?.join(" · ")}
+              </p>
+            ))}
+            {preview.items.map((r) => (
+              <article className="commercial-send-preview" key={r.id}>
+                <b>
+                  {cards.find((c) => c.ecomm_id === r.ecomm_id)?.fields.title ||
+                    r.ecomm_id}
+                </b>
+                <p>
+                  {r.operation === "CREATE_HIDDEN"
+                    ? "Crear producto oculto"
+                    : `Actualizar producto ${r.target_product_id}`}
+                </p>
+                <p>Se conservan precios, stock y campos no seleccionados.</p>
+                {!!r.field_plan?.missing_optional?.length && (
+                  <small>
+                    Pendiente: {r.field_plan.missing_optional.join(", ")}
+                  </small>
+                )}
+              </article>
+            ))}
+            <button
+              className="d-primary"
+              disabled={busy || disabled || !preview.items.length}
+              onClick={() => void run(send)}
+            >
+              Confirmar envío de {preview.items.length} fichas
+            </button>
+          </div>
+        )}
+        {receipts.map((r) => (
+          <article className="commercial-receipt" key={r.id}>
+            <b>
+              {cards.find((c) => c.ecomm_id === r.ecomm_id)?.fields.title ||
+                r.ecomm_id}
+            </b>
+            <p>
+              {statuses[r.state] || r.state} · Comprobante {r.id}
+              {r.target_product_id ? ` · Producto ${r.target_product_id}` : ""}
+            </p>
+            {r.product_admin_url && (
+              <a href={r.product_admin_url} target="_blank" rel="noreferrer">
+                Ver en Tiendanube
+              </a>
+            )}
+            {r.blockers?.map((b) => (
+              <p key={b}>{b}</p>
+            ))}
+            {!!r.pending_operations?.length && (
+              <p>
+                Hay operaciones pendientes. Revisá el comprobante en
+                herramientas avanzadas; no repetir automáticamente.
+              </p>
+            )}
+          </article>
+        ))}
+      </section>
+    </section>
+  );
+}

@@ -53,7 +53,7 @@ class CommercialFlow:
             raise ValueError("El lote no pertenece a Preparar fichas comerciales")
         return job
 
-    def create(self, key, ids, *, background):
+    def create(self, key, ids, *, background, simple=False):
         result = self.service.create(key, ids)
         job = self.service._job(result["id"], locked=True)
         if not job.items[0]["automation"].get("commercial_flow"):
@@ -65,9 +65,69 @@ class CommercialFlow:
                     "background": background is True,
                     "paused": False,
                     "network_authorization": "EXPLICIT_SINGLE_BATCH",
+                    "simple": simple is True,
                 }
             self.service.queue._update(job, rows, "COMMERCIAL_FLOW_AUTHORIZED")
+        if simple:
+            self.alternative_sources(job.id)
         return self.detail(job.id)
+
+    def alternative_sources(self, ident):
+        """Continue with another already-authorized candidate after a definite
+        access rejection. Never retry uncertain results or relax identity/quotas.
+        """
+        from .documental.source_intake_pipeline import check_identity
+        from .documental.source_intake_queue import MAX_ATTEMPTS, _processing
+        from .documental.source_fetch import target
+        from .editorial_batches.context import sources
+
+        job = self.service._job(ident, locked=True)
+        if self.paused(job) or not job.items[0]["automation"]["commercial_flow"].get("simple"):
+            self.db.rollback()
+            return
+        rows, changed = deepcopy(job.items), False
+        for row in rows:
+            metadata = row["automation"]
+            code = _processing(row).get("error_code")
+            if (row["state"] != "BLOCKED" or row.get("document_id") or
+                    row.get("attempts", 0) >= MAX_ATTEMPTS or
+                    code not in {"SOURCE_HTTP_403", "SOURCE_HTTP_404", "SOURCE_HTTP_410", "SOURCE_ROBOTS_BLOCKED", "AMBIGUOUS_SEARCH_RESULTS", "NO_AUTHORIZED_SOURCE"}):
+                continue
+            try:
+                check_identity(row, sources(self.db))
+            except ValueError:
+                continue
+            attempted = list(metadata.get("attempted_sources", []))
+            if row.get("url") and row["url"] not in attempted:
+                attempted.append(row["url"])
+            candidates = [c["url"] for c in (metadata.get("internal_context", {}).get("references") or [])]
+            candidates += [c["url"] for c in (metadata.get("search", {}).get("results") or [])
+                           if c.get("source_kind") == "OFFICIAL_CANDIDATE" and not c.get("identity_blockers")]
+            selected = None
+            for url in dict.fromkeys(candidates):
+                if url in attempted:
+                    continue
+                try:
+                    target(url, self.service.queue.hosts)
+                except ValueError:
+                    continue
+                selected = url
+                break
+            if selected:
+                metadata["attempted_sources"] = attempted
+                if row.get("url"):
+                    metadata["source_failures"] = [*(metadata.get("source_failures") or []), {
+                        "url": row["url"], "error_code": code,
+                        "at": _processing(row).get("finished_at"),
+                    }][-MAX_ATTEMPTS:]
+                metadata["alternative_source_reason"] = code
+                row.update(url=selected, state="PENDING", error=None, next_action="IMPORT_SELECTED_SOURCE")
+                row["processing"] = {**_processing(row), "phase": "PENDING", "error_code": None, "retryable": False}
+                changed = True
+        if changed:
+            self.service.queue._update(job, rows, "AUTHORIZED_ALTERNATIVE_SOURCE_SELECTED_NO_APPROVAL")
+        else:
+            self.db.rollback()
 
     def control(self, ident, revision, action):
         self.job(ident)
@@ -94,6 +154,8 @@ class CommercialFlow:
         if self.paused(job):
             raise ValueError("El lote está pausado; no se consultó ningún proveedor")
         result = self.service.step(ident, revision)
+        if not self.paused(self.job(ident)):
+            self.alternative_sources(ident)
         if any(
             (r.get("processing") or {}).get("error_code")
             in {"SEARCH_BUDGET_EXHAUSTED", "GLOBAL_SEARCH_DAILY_BUDGET"}
@@ -175,6 +237,23 @@ class CommercialFlow:
                 ).context(eid)
                 coverage = saved_field_coverage(research, dossier, saved["fields"])
                 proposal = Proposals(self.db, self.session).latest(eid)
+                # This is the bounded commercial summary, not a second history
+                # or document-download endpoint. Keep quotes/current versions;
+                # full originals and audit bodies remain in their existing APIs.
+                proposal = {key: value for key, value in proposal.items() if key in {
+                    "available", "id", "revision", "state", "ecomm_id", "workspace_version",
+                    "fields", "missing", "blockers", "completion", "review_status",
+                    "saved_to_product_fields",
+                }}
+                evidence["facts"] = [{key: value for key, value in fact.items() if key != "history"}
+                                     for fact in evidence["facts"]]
+                evidence["documents"] = [{**doc,
+                    "body": {key: value for key, value in doc["body"].items() if key in {
+                        "title", "source", "identity", "parse_status", "original",
+                    }},
+                    "history": [{key: value for key, value in event.items() if key != "body"}
+                                for event in doc.get("history", [])],
+                } for doc in evidence["documents"]]
                 links = linked_products(self.db, str(config.tiendanube_store_id), eid)
                 from app.services.tiendanube_native_link import native_candidates
 
@@ -307,6 +386,14 @@ class CommercialFlow:
         for request in choices:
             eid = request["ecomm_id"]
             try:
+                if job.items[0]["automation"]["commercial_flow"].get("simple"):
+                    from .commercial_cards import card
+                    current_row = next(r for r in job.items if r["ecomm_id"] == eid)
+                    reviewed = card(self, current_row)
+                    if not reviewed["approved"] or reviewed["blockers"]:
+                        raise ValueError("Aprobá la ficha actual antes de enviarla")
+                    if set(request["selected_fields"]) - set(reviewed["send_fields"]):
+                        raise ValueError("El recorrido simplificado envía sólo contenido disponible y autorizado; precios y stock requieren sus controles avanzados")
                 links = linked_products(self.db, str(settings.tiendanube_store_id), eid)
                 if len(links) > 1:
                     raise ValueError(
@@ -357,6 +444,12 @@ class CommercialFlow:
         if not 1 <= len(receipts) <= 20 or len(set(receipts)) != len(receipts):
             raise ValueError("Seleccioná hasta 20 envíos previsualizados")
         current = [get_submission(self.db, i) for i in receipts]
+        if self.job(ident).items[0]["automation"]["commercial_flow"].get("simple"):
+            from .commercial_cards import card
+            for receipt in current:
+                row = next((r for r in self.job(ident).items if r["ecomm_id"] == receipt["ecomm_id"]), None)
+                if row is None or not card(self, row)["approved"]:
+                    raise ValueError("Cambió una ficha o sus fuentes; revisá antes de confirmar el envío")
         if (
             any(
                 r["ecomm_id"] not in selected or r["state"] != "PREVIEW"
@@ -428,6 +521,11 @@ class CommercialFlow:
         current = get_submission(self.db, row["id"])
         error = None
         try:
+            if meta.get("simple"):
+                from .commercial_cards import card
+                original_row = next(r for r in job.items if r["ecomm_id"] == current["ecomm_id"])
+                if not card(self, original_row)["approved"]:
+                    raise ValueError("La ficha o sus fuentes cambiaron; el envío quedó bloqueado")
             if current["state"] == "PREVIEW":
                 result = send_submission(
                     self.db,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { request } from "./catalog-adapter";
 import { capabilities, production } from "./runtime";
+import { CommercialThreeStep } from "./CommercialThreeStep";
 import { CommercialResearchStatus } from "./CommercialResearchStatus";
 import { CommercialBulkReview } from "./CommercialBulkReview";
 import { PeriodicReviewPanel } from "./PeriodicReviewPanel";
@@ -329,12 +330,11 @@ export function CommercialFlowPanel({
   }
   useEffect(() => {
     if (!launch) return;
-    setOpen(true);
     void run(load);
     window.setTimeout(
       () =>
         document
-          .querySelector('[data-testid="commercial-flow"]')
+          .querySelector('#commercial-three-step')
           ?.scrollIntoView({ block: "start" }),
       0,
     );
@@ -506,6 +506,9 @@ export function CommercialFlowPanel({
       (showOnly === "new" && !r.destinations?.length),
   );
   return (
+    <>
+    <CommercialThreeStep ids={ids} csrf={csrf} disabled={disabled} launch={launch} onRefresh={onRefresh} />
+    <details className="commercial-advanced"><summary>Herramientas avanzadas</summary>
     <section
       className="r-notice commercial-flow"
       aria-label="Preparar fichas comerciales"
@@ -1462,6 +1465,8 @@ export function CommercialFlowPanel({
         </>
       )}
     </section>
+    </details>
+    </>
   );
 }
 

@@ -811,7 +811,7 @@ export function IntegrationCatalog() {
           />
         </details>
         {availableFeature("documents") && session && <CommercialFlowPanel launch={commercialLaunch} onRefresh={()=>retry(v=>v+1)} ids={checked} csrf={session.csrf_token} disabled={!canWrite() || dirty || editorBusy || loading || !!selected} onFilter={value => update({filter:value, view:"", page:"", product:"", tab:""})} onOpen={(id,tab) => update({product:id,tab:tab||"Ficha"})} />}
-        <section id="guide-audit" tabIndex={-1} className="i-more-metrics i-quality" aria-label="Calidad del catálogo">
+        <details id="guide-audit" tabIndex={-1} className="i-more-metrics i-quality" aria-label="Calidad del catálogo"><summary>Calidad e investigación avanzada</summary>
           <h3>Auditoría real del inventario Ecomm-App</h3>
           <p className="s-count-note">
             Se analizan todas las variantes y códigos de la captura API, no solamente
@@ -924,7 +924,7 @@ export function IntegrationCatalog() {
               ))}
             </div>
           </details>
-        </section>
+        </details>
         <details className="i-more-metrics i-secondary">
           <summary>Más indicadores comerciales</summary>
           <CatalogMetrics
@@ -1239,6 +1239,11 @@ export function IntegrationCatalog() {
         )}
         {data && !external && (
           <>
+            {availableFeature("documents") && <div className="b-toolbar" aria-label="Selección comercial">
+              <button type="button" disabled={!canWrite() || dirty || editorBusy || loading || !!selected || !data.items.length} onClick={() => setChecked(new Set(data.items.slice(0, 20).map(item => item.id)))}>Seleccionar hasta 20 productos de esta página</button>
+              <span>{checked.size} productos seleccionados</span>
+              {!!checked.size && <a href="#commercial-three-step">Completar selección</a>}
+            </div>}
             <CatalogTable
               className="i-table"
               headings={[
@@ -1484,7 +1489,7 @@ export function IntegrationCatalog() {
                 </button>
               </div>
             </footer>
-            <div id="guide-operations" tabIndex={-1}>
+            <details id="guide-operations" className="commercial-secondary-tools" tabIndex={-1}><summary>Operaciones avanzadas de catálogo</summary>
             {availableFeature("batches") ? (
               <BatchPanel
                 ids={checked}
@@ -1516,7 +1521,7 @@ export function IntegrationCatalog() {
                 inicia procesamiento.
               </p>
             )}
-            </div>
+            </details>
           </>
         )}
         {data && params.get("product") && !selected && (
