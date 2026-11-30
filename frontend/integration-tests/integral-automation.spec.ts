@@ -16,6 +16,7 @@ async function search(page: Page, text: string) {
 }
 async function operate(page: Page, count: number) {
   await expect(page.getByTestId("selected-count")).toHaveText(`${count} variantes seleccionadas`);
+  if (await page.locator("#guide-operations").getAttribute("open") === null) await page.locator("#guide-operations > summary").click();
   await page.getByRole("button", { name: "Operaciones", exact: true }).click();
   const panel = page.getByLabel("Investigar y completar productos", { exact: true });
   await panel.locator("summary").first().click();
@@ -86,7 +87,7 @@ test("20 fuentes archivadas: reutilización sin búsquedas, límites persistente
   await search(page, "Semillas sintéticas E4");
   await page.getByLabel("Variantes por página", { exact: true }).selectOption("25");
   await expect(page.locator("[data-ecomm-id]")).toHaveCount(20);
-  await page.getByRole("button", { name: "Seleccionar esta página", exact: true }).click();
+  await page.getByRole("button", { name: "Seleccionar hasta 20 productos de esta página", exact: true }).click();
   const { panel, job } = await operate(page, 20);
   await expect.poll(async () => (await read(page, `${endpoint}/${job.id}`)).items.filter((row: { state: string }) => ["PENDING", "RUNNING"].includes(row.state)).length, { timeout: 120000 }).toBe(0);
   const result = await read(page, `${endpoint}/${job.id}`);
@@ -144,6 +145,7 @@ test("cerrar operaciones antes de recibir la creación real impide iniciar desca
   }, endpoint);
   await search(page, id);
   await page.locator(`[data-ecomm-id="${id}"]`).getByRole("checkbox").check();
+  if (await page.locator("#guide-operations").getAttribute("open") === null) await page.locator("#guide-operations > summary").click();
   await page.getByRole("button", { name: "Operaciones", exact: true }).click();
   const panel = page.getByLabel("Investigar y completar productos", { exact: true });
   await panel.locator("summary").first().click();

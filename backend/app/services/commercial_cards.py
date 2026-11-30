@@ -1,0 +1,414 @@
+"""Visual review over the existing documentary rules and versioned editor.
+
+Previewing a pending source never approves it. One explicit human card decision
+can review the displayed source/quotes and save selected backed fields atomically.
+"""
+
+from copy import deepcopy
+from types import SimpleNamespace
+
+from app.services.documental.proposals import Proposals
+from app.services.documental.research import Research
+from app.services.documental.local_documents import LocalDocuments
+from app.services.documental.contracts import BatchFactApproval
+from app.services.documental.storage import digest
+from app.services.documental.source_intake_pipeline import check_identity, identity_pin
+from app.services.editorial_batches.context import AtomicSession, sources
+from app.services.ecomm_api_product_workspace_service import (
+    EcommApiProductWorkspace,
+    TEXT_LIMITS,
+)
+from app.services.tiendanube_product_fields import option_snapshot
+from app.core.config import get_settings
+
+
+class PendingPreview(Research):
+    """Only model the provenance consent required by the visible card.
+
+    All identity, citations, conflicts, expiry and certification checks remain.
+    This copy is never persisted and cannot be used by the approval path.
+    """
+
+    def _document(self, ident):
+        doc = super()._document(ident)
+        body = deepcopy(doc.body)
+        if body.get("source", {}).get("review_state") == "PENDING":
+            body["source"]["review_state"] = "REVIEWED"
+        return SimpleNamespace(
+            id=doc.id, version=doc.version, digest=doc.digest, body=body
+        )
+
+
+def captured_facts(source, documentary):
+    """Identity from the exact API variant; never parent codes or channel guesses."""
+    result = deepcopy(documentary)
+    present = {r["field"] for r in result}
+    for field, key in (
+        ("product_name", "product_name"),
+        ("presentation", "variant_description"),
+        ("brand", "brand"),
+        ("manufacturer", "manufacturer"),
+    ):
+        value = source.get(key)
+        if field not in present and isinstance(value, str) and value.strip():
+            result.append(
+                {
+                    "id": "api:" + source["ecomm_id"] + ":" + field,
+                    "field": field,
+                    "value": value.strip(),
+                    "unit": None,
+                    "origin": "ECOMM_APP_API_STAGE",
+                    "captured_at": source.get("captured_at"),
+                }
+            )
+    return result
+
+
+def card(flow, row, catalog=None, *, budget_checked=False):
+    eid = row["ecomm_id"]
+    if not budget_checked:
+        from app.services.commercial_channel_export_service import _budget
+        _budget(flow.db, [eid])
+    research = PendingPreview(AtomicSession(flow.db), flow.session)
+    source = (catalog or sources(flow.db))[eid]
+    item = research.dossier(eid)
+    saved = EcommApiProductWorkspace(AtomicSession(flow.db)).get(
+        eid, session=flow.session
+    )
+    blockers = []
+    try:
+        check_identity(row, catalog or sources(flow.db))
+        if saved["source_sku_changed"]:
+            raise ValueError("Cambió la identidad de la ficha")
+    except ValueError as exc:
+        blockers.append(str(exc))
+    eligible = [
+        deepcopy(f)
+        for f in item.facts
+        if f["state"] in {"PENDING", "APPROVED"} and not research.blockers(item, f)
+    ]
+    facts = captured_facts(source, eligible)
+    proposed, missing = Proposals.generate_fields(facts)
+    # A name alone can support a partial title, never an inferred presentation.
+    if "title" not in proposed and source.get("product_name"):
+        value = source["product_name"]
+        if len(value) <= TEXT_LIMITS["title"]:
+            proposed["title"] = {
+                "value": value,
+                "evidence_ids": ["api:" + eid + ":product_name"],
+                "clauses": [value],
+            }
+    fields = deepcopy(saved["fields"])
+    changes = {}
+    for key, value in proposed.items():
+        if not fields.get(key):
+            fields[key] = deepcopy(value["value"])
+            changes[key] = value
+    try:
+        options = option_snapshot(flow.db, str(get_settings().tiendanube_store_id))
+    except ValueError:
+        options = {"categories": [], "captured_at": None}
+    from .commercial_flow import category_suggestions
+
+    categories = category_suggestions(fields, facts, options, flow.db)["candidates"]
+    suggestion = [c["id"] for c in categories] if len(categories) in (1, 2) else []
+    if len(suggestion) == 2:
+        categories.sort(key=lambda c: bool(c["parent"]))
+        suggestion = (
+            [c["id"] for c in categories]
+            if categories[1]["parent"] == categories[0]["id"]
+            else []
+        )
+    from app.services.documental.media_rights import media_grant_current
+
+    send_media = []
+    for kind, key in (("IMAGE", "images"), ("VIDEO", "video_url")):
+        resources = [r for r in fields["media"] if r["kind"] == kind]
+        if resources and all(
+            media_grant_current(Research(AtomicSession(flow.db), flow.session), item, r)
+            for r in resources
+        ):
+            send_media.append(key)
+    send_fields = ["name", "description", "brand", "sku", "barcode", "categories", "tags", "seo_title", "seo_description", *send_media]
+    pending_send = []
+    if len(fields.get("seo_title", "")) > 70:
+        send_fields.remove("seo_title")
+        pending_send.append("Título SEO: reducir a 70 caracteres antes de enviarlo")
+    selected_categories = str(fields.get("tiendanube", {}).get("categories") or "")
+    if not selected_categories:
+        # "Enviar sin categoría" omits this field; never delete remote categories
+        # implicitly, even if an advanced editor requested a clear previously.
+        send_fields.remove("categories")
+    elif any(code.strip() not in {str(c["id"]) for c in options["categories"]} for code in selected_categories.split(",")):
+        send_fields.remove("categories")
+        pending_send.append("Categorías: falta una captura vigente que confirme los IDs; se conserva el destino")
+    documents = research.documents(eid)
+    citations = []
+    for fact in eligible:
+        doc = next(d for d in documents if d.id == fact["document_id"])
+        citations.append(
+            {
+                k: fact[k]
+                for k in (
+                    "id",
+                    "field",
+                    "value",
+                    "quote",
+                    "location",
+                    "state",
+                    "document_id",
+                )
+            }
+        )
+        citations[-1].update(
+            url=doc.body["source"].get("reference_url"),
+            source_pending=doc.body["source"].get("review_state") == "PENDING",
+        )
+    # Pin all existing facts/documents, not only the selected ones: a conflicting
+    # or revoked source added during review must invalidate the human preview.
+    pin = digest(
+        {
+            "identity": identity_pin(source),
+            "fields": saved["fields"],
+            "version": saved["version"],
+            "dossier": item.version,
+            "documents": [(d.id, d.version, d.digest) for d in documents],
+            "proposed": proposed,
+            "categories": options["categories"],
+            "send_media": send_media,
+        }
+    )
+    approval = (row.get("automation", {}).get("commercial_flow") or {}).get(
+        "card_approval"
+    )
+    return {
+        "ecomm_id": eid,
+        "identity": saved["source"],
+        "workspace_version": saved["version"],
+        "fingerprint": pin,
+        "fields": fields,
+        "current": saved["fields"],
+        "changes": changes,
+        "citations": citations,
+        "blockers": blockers,
+        "missing_fields": [k for k in TEXT_LIMITS if not fields.get(k)],
+        "missing": missing,
+        "research_error": row.get("error"),
+        "category_options": options["categories"],
+        "category_suggestion_ids": suggestion,
+        "send_media_fields": send_media,
+        "send_fields": send_fields,
+        "pending_send": pending_send,
+        "approved": bool(approval and approval.get("fingerprint") == pin),
+        "source_notice": "Datos de captura Ecomm-App y citas de esta variante. Aprobar incluye revisar las fuentes y datos mostrados; no acredita derechos multimedia.",
+    }
+
+
+def cards(flow, ident):
+    from app.services.commercial_channel_export_service import _budget
+
+    job = flow.job(ident)
+    _budget(flow.db, [r["ecomm_id"] for r in job.items])
+    catalog = sources(flow.db)
+    items = []
+    for row in job.items:
+        try:
+            items.append(card(flow, row, catalog, budget_checked=True))
+        except (ValueError, KeyError) as exc:
+            from app.services.ecomm_api_product_workspace_service import blank_fields
+
+            fields = blank_fields()
+            items.append(
+                {
+                    "ecomm_id": row["ecomm_id"],
+                    "identity": catalog.get(row["ecomm_id"], {}),
+                    "workspace_version": 0,
+                    "fingerprint": digest({"blocked": row["ecomm_id"]}),
+                    "fields": fields,
+                    "current": fields,
+                    "changes": {},
+                    "citations": [],
+                    "blockers": [str(exc)],
+                    "missing_fields": list(TEXT_LIMITS),
+                    "missing": [],
+                    "category_options": [],
+                    "category_suggestion_ids": [],
+                    "send_media_fields": [],
+                    "send_fields": [],
+                    "pending_send": [],
+                    "approved": False,
+                    "source_notice": "Revisar identidad antes de preparar esta ficha",
+                }
+            )
+    return {"job": flow.detail(ident), "items": items}
+
+
+def approve(flow, ident, choices):
+    if not 1 <= len(choices) <= 20 or len({r["ecomm_id"] for r in choices}) != len(
+        choices
+    ):
+        raise ValueError("Seleccioná entre 1 y 20 fichas diferentes")
+    if type(getattr(flow.session, "id", None)) is not int or flow.session.id <= 0:
+        raise ValueError("Se requiere aprobación de una sesión humana")
+    from app.services.commercial_channel_export_service import _budget
+
+    _budget(flow.db, [r["ecomm_id"] for r in choices])
+    results = []
+    for choice in choices:
+        try:
+            # Reuse the editor -> documentary control lock order. Each fiche is
+            # atomic; other products continue if one has a conflict.
+            eid = choice["ecomm_id"]
+            atomic = AtomicSession(flow.db)
+            Proposals(atomic, flow.session).lock_edit(eid)
+            job = flow.service._job(ident, locked=True)
+            row = next((r for r in job.items if r["ecomm_id"] == eid), None)
+            if (
+                row is None
+                or job.state == "CANCELLED"
+                or row["state"] == "PENDING"
+                or any(r["state"] == "RUNNING" for r in job.items)
+            ):
+                raise ValueError("La ficha no pertenece al lote o sigue en proceso")
+            before = card(flow, row, budget_checked=True)
+            if (
+                before["fingerprint"] != choice["expected_fingerprint"]
+                or before["blockers"]
+            ):
+                raise ValueError(
+                    "Cambió la ficha, su identidad o sus fuentes; revisá nuevamente"
+                )
+            values = choice["fields"]
+            editable = {key for key in TEXT_LIMITS if key not in {"note", "proposed_gtin"} and before["current"].get(key)}
+            if set(values) - (set(before["changes"]) | editable):
+                raise ValueError("Seleccioná campos propuestos o texto existente; agregar datos requiere respaldo")
+            required = set()
+            for key, value in values.items():
+                if key in before["changes"]:
+                    Proposals.validate_edit(key, value, before["changes"][key])
+                    required.update(before["changes"][key]["evidence_ids"])
+                else:
+                    old = before["current"][key]
+                    clauses = old.split(" · ") if key in {"title", "short_title", "seo_title"} else old.splitlines()
+                    Proposals.validate_edit(key, value, {"value": old, "clauses": clauses})
+            research = Research(atomic, flow.session)
+            case = research.dossier(eid)
+            selected = [
+                f for f in case.facts if f["id"] in required and f["state"] == "PENDING"
+            ]
+            for doc_id in sorted({f["document_id"] for f in selected}):
+                doc = research._document(doc_id)
+                if doc.body["source"]["review_state"] == "PENDING":
+                    LocalDocuments(atomic, flow.session).provenance(
+                        eid,
+                        doc_id,
+                        SimpleNamespace(
+                            expected_document_version=doc.version,
+                            decision="REVIEWED",
+                            reason=choice["reason"],
+                        ),
+                    )
+                    case = research.dossier(eid)
+                    research.extract(eid, case.version, doc_id, doc.version)
+                case = research.dossier(eid)
+                decisions = [
+                    BatchFactApproval(
+                        fact_id=f["id"],
+                        expected_fact_version=f["version"],
+                        reason=choice["reason"],
+                    )
+                    for f in case.facts
+                    if f["id"] in required
+                    and f["document_id"] == doc_id
+                    and f["state"] == "PENDING"
+                ]
+                for offset in range(0, len(decisions), 20):
+                    case = research.dossier(eid)
+                    research.review_batch(
+                        eid,
+                        case.version,
+                        doc_id,
+                        doc.version,
+                        decisions[offset : offset + 20],
+                    )
+            case = research.dossier(eid)
+            authorized = [
+                f
+                for f in case.facts
+                if f["state"] == "APPROVED" and not research.blockers(case, f)
+            ]
+            if (
+                required
+                - {f["id"] for f in authorized}
+                - {f["id"] for f in captured_facts(sources(flow.db)[eid], [])}
+            ):
+                raise ValueError(
+                    "Un dato no conserva respaldo válido después de la revisión"
+                )
+            merged = deepcopy(before["current"])
+            merged.update(values)
+            category_ids = choice.get("category_ids")
+            # The historical editor supports multiple channel categories, not
+            # necessarily one parent/child pair. Preserve an unchanged selection;
+            # only newly chosen pairs use this simplified UI's hierarchy rules.
+            previous_categories = str(before["current"].get("tiendanube", {}).get("categories") or "")
+            unchanged_categories = previous_categories == ",".join(str(i) for i in category_ids or [])
+            if category_ids == []:
+                channel = deepcopy(merged.get("tiendanube", {}))
+                channel.pop("categories", None)
+                channel.pop("clear_categories", None)
+                merged["tiendanube"] = channel
+            elif category_ids and not unchanged_categories:
+                options = before["category_options"]
+                selected_categories = [
+                    next((c for c in options if c["id"] == i), None)
+                    for i in category_ids
+                ]
+                if (
+                    len(category_ids) > 2
+                    or len(set(category_ids)) != len(category_ids)
+                    or any(c is None for c in selected_categories)
+                    or (
+                        len(category_ids) == 2
+                        and selected_categories[1]["parent"]
+                        != selected_categories[0]["id"]
+                    )
+                ):
+                    raise ValueError(
+                        "Seleccioná categoría y subcategoría reales de la misma familia"
+                    )
+                merged["tiendanube"] = {
+                    **merged.get("tiendanube", {}),
+                    "categories": ",".join(str(i) for i in category_ids),
+                }
+            saved = EcommApiProductWorkspace(atomic).save(
+                eid, merged, "DRAFT", before["workspace_version"], session=flow.session
+            )
+            current = card(flow, row, budget_checked=True)
+            rows = deepcopy(job.items)
+            target = next(r for r in rows if r["ecomm_id"] == eid)
+            target["automation"]["commercial_flow"]["card_approval"] = {
+                "fingerprint": current["fingerprint"],
+                "workspace_version": saved["version"],
+                "by": research.actor,
+                "fields": sorted(values),
+                "reason": choice["reason"],
+                "category_ids": category_ids,
+                "reviewed_sources_and_quotes": True,
+                "multimedia_permissions_granted": False,
+            }
+            # _update commits only after source review + facts + fiche succeeded.
+            flow.service.queue._update(job, rows, "COMMERCIAL_CARD_HUMAN_APPROVED")
+            results.append(
+                {"ecomm_id": eid, "state": "SAVED_DRAFT", "version": saved["version"]}
+            )
+        except ValueError as exc:
+            flow.db.rollback()
+            results.append(
+                {
+                    "ecomm_id": choice["ecomm_id"],
+                    "state": "CONFLICT",
+                    "reason": str(exc),
+                }
+            )
+    return {"items": results}

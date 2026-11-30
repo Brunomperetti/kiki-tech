@@ -32,7 +32,7 @@ async function select(page: Page, selected: string[]) {
     await page.getByRole("button", { name: "Buscar", exact: true }).click();
     await page.getByLabel("Variantes por página", { exact: true }).selectOption("25");
     await expect(page.locator("[data-ecomm-id]")).toHaveCount(20);
-    await page.getByRole("button", { name: "Seleccionar esta página", exact: true }).click();
+    await page.getByRole("button", { name: "Seleccionar hasta 20 productos de esta página", exact: true }).click();
   } else {
     for (const id of selected) {
       await page.locator("#integration-search").fill(id);
@@ -41,6 +41,7 @@ async function select(page: Page, selected: string[]) {
     }
   }
   await expect(page.getByTestId("selected-count")).toHaveText(`${selected.length} variantes seleccionadas`);
+  if (await page.locator("#guide-operations").getAttribute("open") === null) await page.locator("#guide-operations > summary").click();
   await page.getByRole("button", { name: "Operaciones", exact: true }).click();
 }
 async function compare(page: Page, selected: string[]) {

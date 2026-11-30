@@ -1,0 +1,238 @@
+.commercial-simple {
+  background: #fff;
+  border: 1px solid #d9e5df;
+  border-radius: 18px;
+  margin: 18px 0;
+  padding: 24px;
+  scroll-margin-top: 20px;
+  color: #24443c;
+}
+.commercial-simple > header,
+.commercial-step-heading,
+.commercial-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.commercial-simple h2 {
+  margin: 6px 0 16px;
+  font-size: 1.6rem;
+}
+.commercial-eyebrow {
+  text-transform: uppercase;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  color: #61766d;
+}
+.commercial-count {
+  background: #f0f5ed;
+  padding: 8px 12px;
+  border-radius: 20px;
+  font-size: 0.85rem;
+}
+.commercial-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 0;
+  margin: 10px 0 24px;
+  list-style: none;
+  gap: 8px;
+}
+.commercial-steps li {
+  background: #f4f6f3;
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.commercial-steps li.active {
+  background: #e7efdd;
+  color: #254d3e;
+}
+.commercial-steps b {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  flex-shrink: 0;
+}
+.commercial-step-section {
+  border-top: 1px solid #e4ebe6;
+  padding: 20px 0;
+}
+.commercial-step-heading {
+  margin-bottom: 12px;
+}
+.commercial-step-heading h3 {
+  margin: 0;
+}
+.commercial-simple button {
+  min-height: 42px;
+}
+.commercial-simple button:disabled {
+  opacity: 0.55;
+}
+.commercial-confirm,
+.commercial-send-preview,
+.commercial-receipt {
+  padding: 16px;
+  border-radius: 12px;
+  background: #f2f6ef;
+  margin: 12px 0;
+}
+.commercial-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 18px;
+}
+.commercial-card {
+  border: 1px solid #d9e5df;
+  border-radius: 14px;
+  padding: 18px;
+  min-width: 0;
+  background: #fff;
+}
+.commercial-card h4 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+.commercial-card header p {
+  margin: 6px 0;
+}
+.commercial-card header small {
+  color: #687c72;
+}
+.commercial-approved,
+.commercial-pending {
+  border-radius: 20px;
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  background: #e8f0e3;
+}
+.commercial-pending {
+  background: #fff1d7;
+}
+.commercial-card-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 18px;
+}
+.commercial-card-fields label {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 600;
+  min-width: 0;
+}
+.commercial-card-fields label:nth-child(-n + 3),
+.commercial-card-fields label:nth-child(8) {
+  grid-column: 1 / -1;
+}
+.commercial-card-fields textarea,
+.commercial-card-fields select {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 10px;
+  border: 1px solid #d2ded6;
+  border-radius: 8px;
+  margin-top: 5px;
+  font: inherit;
+  font-weight: 400;
+  color: #24443c;
+  background: #fff;
+  min-height: 42px;
+}
+.commercial-card-fields textarea:read-only {
+  background: #f5f7f4;
+}
+.commercial-card-fields textarea::placeholder {
+  color: #8a958e;
+}
+.commercial-card-fields small {
+  color: #6b7d58;
+  font-weight: 400;
+}
+.commercial-missing {
+  font-size: 0.83rem;
+  color: #7d6538;
+}
+.commercial-media,
+.commercial-citations {
+  font-size: 0.85rem;
+  margin: 12px 0;
+  padding: 10px;
+  background: #f7f8f5;
+  border-radius: 8px;
+}
+.commercial-media p {
+  margin: 5px 0;
+}
+.commercial-citations blockquote {
+  border-left: 3px solid #bacbb3;
+  padding: 8px 12px;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.commercial-send-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+}
+.commercial-advanced > summary {
+  padding: 14px;
+  border: 1px solid #dce5df;
+  border-radius: 10px;
+  color: #53695c;
+  cursor: pointer;
+}
+@media (max-width: 640px) {
+  .commercial-simple {
+    padding: 14px;
+    border-radius: 12px;
+  }
+  .commercial-simple h2 {
+    font-size: 1.3rem;
+  }
+  .commercial-steps {
+    gap: 4px;
+  }
+  .commercial-steps li {
+    font-size: 0.77rem;
+    display: block;
+    padding: 8px;
+  }
+  .commercial-steps b {
+    margin-bottom: 7px;
+  }
+  .commercial-step-heading {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .commercial-card {
+    padding: 12px;
+  }
+  .commercial-card-fields {
+    grid-template-columns: 1fr;
+  }
+  .commercial-card-fields label {
+    grid-column: 1 / -1;
+  }
+}
+
+.commercial-secondary-tools > summary {
+  padding: 14px;
+  cursor: pointer;
+  color: #53695c;
+}
+.commercial-secondary-tools .b-work {
+  position: static;
+}

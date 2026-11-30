@@ -285,6 +285,58 @@ def seed_document(db, actor, ident):
 
 
 class Stage4Commercial(unittest.TestCase):
+    def test_three_step_partial_twenty_cards_preserve_exceptions_and_editor_pg18(self):
+        from unittest.mock import patch
+        from sqlalchemy.orm import Session
+        from app.services.commercial_flow import CommercialFlow
+        from app.services.commercial_cards import cards, approve
+        from app.services.documental.catalog_automation import CatalogAutomation
+        from app.services.ecomm_api_product_workspace_service import EcommApiProductWorkspace
+
+        actor = SimpleNamespace(id=83)
+        class NoProvider:
+            def search(self, identity):
+                raise AssertionError("No provider configured for partial SQL cards")
+        def make(db, actor):
+            return CatalogAutomation(db, actor, NoProvider(), "fabricante-sintetico.invalid", network_enabled=False)
+        with patch("app.services.commercial_flow.automation", make):
+            with Session(self.engine) as db:
+                flow = CommercialFlow(db, actor)
+                job = flow.create(str(uuid4()), self.ids, background=False, simple=True)
+                for _ in self.ids:
+                    job = flow.step(job["id"], job["revision"])
+                preview = cards(flow, job["id"])
+                self.assertEqual(len(preview["items"]), 20)
+                self.assertTrue(all(r["fields"]["title"] and not r["blockers"] for r in preview["items"]))
+                # One exception does not discard the other nineteen approvals.
+                editor = EcommApiProductWorkspace(db)
+                old = editor.get(self.ids[0])
+                changed = deepcopy(old["fields"])
+                changed["note"] = "Cambio concurrente SINTÉTICO"
+                editor.save(self.ids[0], changed, "DRAFT", old["version"], session=actor)
+                choices = [{"ecomm_id": r["ecomm_id"], "expected_fingerprint": r["fingerprint"],
+                            "fields": {k: v["value"] for k, v in r["changes"].items()},
+                            "reason": "Aprobación humana SINTÉTICA del recorrido comercial SQL; no aceptación real."} for r in preview["items"]]
+                result = approve(flow, job["id"], choices)
+                self.assertEqual(sum(r["state"] == "SAVED_DRAFT" for r in result["items"]), 19, result)
+                self.assertEqual(sum(r["state"] == "CONFLICT" for r in result["items"]), 1)
+            with Session(self.engine) as db:
+                final = cards(CommercialFlow(db, actor), job["id"])
+                self.assertEqual(sum(r["approved"] for r in final["items"]), 19)
+                self.assertEqual(EcommApiProductWorkspace(db).get(self.ids[0])["fields"]["note"], changed["note"])
+                pending = next(r for r in final["items"] if r["ecomm_id"] == self.ids[0])
+                request = {"ecomm_id": pending["ecomm_id"], "expected_fingerprint": pending["fingerprint"],
+                           "fields": {k: v["value"] for k, v in pending["changes"].items()},
+                           "reason": "Aprobación concurrente SINTÉTICA de la ficha revisada en PostgreSQL."}
+            barrier = Barrier(2)
+            def approve_once():
+                with Session(self.engine) as db:
+                    barrier.wait(timeout=10)
+                    return approve(CommercialFlow(db, actor), job["id"], [request])["items"][0]["state"]
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                states = list(pool.map(lambda _: approve_once(), range(2)))
+            self.assertEqual(sorted(states), ["CONFLICT", "SAVED_DRAFT"])
+
     def test_unified_commercial_flow_twenty_variants_background_and_restart(self):
         from unittest.mock import patch
         from sqlalchemy.orm import Session

@@ -83,6 +83,7 @@ test.beforeEach(async ({ page, context }) => {
     .fill("solo-datos-sinteticos");
   await page.getByRole("button", { name: "Ingresar", exact: true }).click();
   await expect(page.getByTestId("total").locator("strong")).toHaveText("30");
+  await page.locator(".commercial-advanced > summary").click();
 });
 test("Mercedes: investigar, revisar hechos, generar propuesta, guardar y crear oculto sin cambiar de pantalla", async ({
   page,
@@ -287,7 +288,7 @@ test("20 variantes: reutilización de documentos, cobertura, categorías, multim
     .selectOption("25");
   await expect(page.locator("[data-ecomm-id]")).toHaveCount(20);
   await page
-    .getByRole("button", { name: "Seleccionar esta página", exact: true })
+    .getByRole("button", { name: "Seleccionar hasta 20 productos de esta página", exact: true })
     .click();
   const { panel, job } = await start(page);
   const result = await read(page, `${root}/${job.id}`);

@@ -49,6 +49,7 @@ class Create(Strict):
     ecomm_ids: list[VariantId] = Field(min_length=1, max_length=20)
     confirm: Literal[True]
     background: bool = True
+    simple: bool = False
 
 
 class Step(Strict):
@@ -68,7 +69,7 @@ def create(
     return execute(
         db,
         lambda: CommercialFlow(db, session).create(
-            str(body.request_key), body.ecomm_ids, background=body.background
+            str(body.request_key), body.ecomm_ids, background=body.background, simple=body.simple
         ),
     )
 
@@ -85,6 +86,31 @@ def review(
     job_id: UUID, db: Session = Depends(get_db), session=Depends(require_session)
 ):
     return execute(db, lambda: CommercialFlow(db, session).inspect(str(job_id)))
+
+
+@router.get("/{job_id}/cards")
+def cards(job_id: UUID, db: Session = Depends(get_db), session=Depends(require_session)):
+    from app.services.commercial_cards import cards as preview
+    return execute(db, lambda: preview(CommercialFlow(db, session), str(job_id)))
+
+
+class CardDecision(Strict):
+    ecomm_id: VariantId
+    expected_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    fields: dict = Field(max_length=18)
+    category_ids: list[int] | None = Field(default=None, max_length=2)
+    reason: str = Field(min_length=20, max_length=600)
+
+
+class CardDecisions(Strict):
+    items: list[CardDecision] = Field(min_length=1, max_length=20)
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/cards/approve")
+def approve_cards(job_id: UUID, body: CardDecisions, db: Session = Depends(get_db), session=Depends(require_operator)):
+    from app.services.commercial_cards import approve
+    return execute(db, lambda: approve(CommercialFlow(db, session), str(job_id), [r.model_dump() for r in body.items]))
 
 
 @router.post("/{job_id}/control/{action}")
