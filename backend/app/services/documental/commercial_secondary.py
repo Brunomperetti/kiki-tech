@@ -132,11 +132,11 @@ def search_references(row):
     for result in [meta.get("search"), *reversed(meta.get("search_history") or [])]:
         if not isinstance(result, dict):
             continue
-        internal = result is meta.get("search") and result.get("provider") == "INTERNAL_REFERENCES"
-        # Internal references are persisted leads, not fresh external results.
-        # Older jobs omitted the timestamp and access flag; expose only URLs
-        # actually recorded in this variant's internal context.
-        if not internal:
+        internal = result.get("provider") == "INTERNAL_REFERENCES"
+        # Internal references, including historical entries, must still belong
+        # to the current context. Only the current internal search is exempt
+        # from the timestamp requirement for compatibility with older jobs.
+        if not (internal and result is meta.get("search")):
             try:
                 observed = datetime.fromisoformat(result.get("queried_at", ""))
                 if observed.tzinfo is None or not timedelta(0) <= datetime.now(timezone.utc) - observed <= timedelta(days=30):
