@@ -323,7 +323,8 @@ class CatalogAutomation:
                     for ref in internal["references"]:
                         allowed = True
                         try:
-                            target(ref["url"], self.queue.hosts)
+                            from .source_access import permit
+                            permit(self.db, ref["url"], self.queue.base_hosts)
                         except ValueError:
                             allowed = False
                         candidates.append(
@@ -333,6 +334,7 @@ class CatalogAutomation:
                                 if allowed
                                 else "SECONDARY",
                                 "domain_authorized": allowed,
+                                "access_review_required": not allowed,
                                 "title": "Referencia interna de esta variante",
                                 "snippet": "",
                                 "evidence_approved": False,
@@ -340,6 +342,7 @@ class CatalogAutomation:
                         )
                     row["automation"]["search"] = {
                         "provider": "INTERNAL_REFERENCES",
+                        "queried_at": now().isoformat(),
                         "results": candidates,
                         "official_verified": False,
                         "cost_known": False,
@@ -811,10 +814,11 @@ class CatalogAutomation:
         ):
             raise ValueError("El lote ya tiene un original; se conserva su revisión")
         internal = context(self.db, eid, source, docs)
+        from .source_access import permit
         permitted = []
         for ref in internal["references"]:
             try:
-                target(ref["url"], self.queue.hosts)
+                permit(self.db, ref["url"], self.queue.base_hosts)
                 permitted.append(ref)
             except ValueError:
                 pass
@@ -846,11 +850,16 @@ class CatalogAutomation:
             ][-2:]
         candidates = []
         for ref in internal["references"]:
-            authorized = any(ref["url"] == allowed["url"] for allowed in permitted)
+            try:
+                permit(self.db, ref["url"], self.queue.base_hosts)
+                authorized = True
+            except ValueError:
+                authorized = False
             candidates.append(
                 {
                     **ref,
                     "domain_authorized": authorized,
+                    "access_review_required": not authorized,
                     "source_kind": "OFFICIAL_CANDIDATE" if authorized else "SECONDARY",
                     "official_verified": False,
                     "evidence_approved": False,
@@ -860,6 +869,7 @@ class CatalogAutomation:
             )
         metadata["search"] = {
             "provider": "INTERNAL_REFERENCES",
+            "queried_at": now().isoformat(),
             "results": candidates,
             "official_verified": False,
             "cost_known": False,

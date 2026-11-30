@@ -832,3 +832,17 @@ def test_dom_ignores_other_product_scopes_inside_selected_root():
         </article></article>""",
     )
     assert extract(text)["attributes"] == [("Ingredientes", "Semillas de ensayo")]
+
+
+def test_saved_internal_references_reappear_without_paid_search_or_timestamp():
+    from app.services.documental.commercial_secondary import search_references
+
+    url = "https://dietetic.example.org/productos/chocolate"
+    ref = {"url": url, "origin": "EDITOR_SOURCE", "title": "Referencia interna", "snippet": "", "domain_authorized": False}
+    row = {"automation": {"internal_context": {"references": [{"url": url, "origin": "EDITOR_SOURCE"}]}, "search": {"provider": "INTERNAL_REFERENCES", "results": [ref, {**ref, "url": "https://other.example.org/product"}]}}}
+    refs = search_references(row)
+    assert len(refs) == 1
+    assert refs[0]["url"] == url
+    assert refs[0]["access_review_required"] is True
+    assert "access_review_required" not in ref
+    assert not search_references({"automation": {"search": {"provider": "TAVILY", "results": [ref]}}})

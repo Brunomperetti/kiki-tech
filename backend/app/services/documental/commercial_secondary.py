@@ -125,17 +125,30 @@ def search_references(row):
     """Reuse the actual recorded result, never perform another provider request."""
     meta = row.get("automation", {})
     all_refs = {}
+    current_internal = {
+        r.get("url") for r in (meta.get("internal_context") or {}).get("references", [])
+        if isinstance(r, dict) and host_of(r.get("url"))
+    }
     for result in [meta.get("search"), *reversed(meta.get("search_history") or [])]:
         if not isinstance(result, dict):
             continue
-        try:
-            observed = datetime.fromisoformat(result.get("queried_at", ""))
-            if observed.tzinfo is None or not timedelta(0) <= datetime.now(timezone.utc) - observed <= timedelta(days=30):
+        internal = result is meta.get("search") and result.get("provider") == "INTERNAL_REFERENCES"
+        # Internal references are persisted leads, not fresh external results.
+        # Older jobs omitted the timestamp and access flag; expose only URLs
+        # actually recorded in this variant's internal context.
+        if not internal:
+            try:
+                observed = datetime.fromisoformat(result.get("queried_at", ""))
+                if observed.tzinfo is None or not timedelta(0) <= datetime.now(timezone.utc) - observed <= timedelta(days=30):
+                    continue
+            except (TypeError, ValueError):
                 continue
-        except (TypeError, ValueError):
-            continue
         for ref in result.get("results") or []:
             if isinstance(ref, dict) and ref.get("url"):
+                if internal:
+                    if ref["url"] not in current_internal:
+                        continue
+                    ref = {**ref, "access_review_required": ref.get("domain_authorized") is not True}
                 previous = all_refs.get(ref["url"])
                 # A later manufacturer query may return the same page without
                 # the EAN in its snippet. Keep the stronger exact-code lead.
@@ -143,5 +156,7 @@ def search_references(row):
                     "EAN exacto presente en la referencia" in (ref.get("identity_signals") or [])
                     and "EAN exacto presente en la referencia" not in (previous.get("identity_signals") or [])
                 ):
-                    all_refs[ref["url"]] = ref
+                    # Preserve access-review metadata when replacing a weaker
+                    # saved lead with a stronger search result for the same URL.
+                    all_refs[ref["url"]] = {**ref, **({"access_review_required": True} if previous and previous.get("access_review_required") else {})}
     return list(all_refs.values())[:10]
