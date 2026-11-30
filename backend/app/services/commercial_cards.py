@@ -21,6 +21,7 @@ from app.services.ecomm_api_product_workspace_service import (
 from app.services.tiendanube_product_fields import option_snapshot
 from app.core.config import get_settings
 from app.services.documental.commercial_secondary import secondary_brand, search_references, tokens
+from app.services.documental.commercial_enrichment import commercial_title, usage_clause, suggest_categories, reference_links
 
 
 class PendingPreview(Research):
@@ -67,7 +68,7 @@ def captured_facts(source, documentary):
     return result
 
 
-def card_proposals(facts):
+def card_proposals(facts, *, enhanced=False):
     """Keep documentary generator intact; improve only the visual card fallback."""
     proposals, missing = Proposals.generate_fields(facts)
     name = next((f for f in facts if f["field"] == "product_name"), None)
@@ -91,19 +92,29 @@ def card_proposals(facts):
         # A repeated documented presentation is not a second title.
         proposals.pop("presentation", None)
     brand = next((f for f in facts if f["field"] == "brand"), None)
+    title_ids = [name["id"]]
+    if enhanced and brand:
+        improved = commercial_title(title, brand["value"])
+        if improved != title:
+            title_ids.append(brand["id"])
+            title = improved
     lead = title.rstrip(".") + "."
-    lines, ids = [lead], [name["id"]]
+    lines, ids = [lead], list(title_ids)
     if brand and " ".join(tokens(brand["value"])) not in " ".join(tokens(title)):
         lines.append("Marca: " + brand["value"].rstrip(".") + ".")
         ids.append(brand["id"])
+    if enhanced:
+        usage = usage_clause(name["value"])
+        if usage:
+            lines.append(usage)
     details = proposals.get("details")
     if details:
         lines.extend(details["value"].splitlines())
         ids.extend(details["evidence_ids"])
     for key, value, evidence_ids, clauses in (
-        ("title", title, [name["id"]], [title]),
-        ("short_title", title, [name["id"]], [title]),
-        ("seo_title", title, [name["id"]], [title]),
+        ("title", title, title_ids, title.split(" · ")),
+        ("short_title", title, title_ids, title.split(" · ")),
+        ("seo_title", title, title_ids, title.split(" · ")),
         ("description", "\n".join(lines), ids, lines),
         ("short_description", "\n".join(lines[:2]), ids[:2] if brand else [name["id"]], lines[:2]),
         ("seo_description", "\n".join(lines[:2]), ids[:2] if brand else [name["id"]], lines[:2]),
@@ -147,7 +158,9 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         secondary = secondary_brand(source, search_references(row))
         if secondary:
             facts.append(secondary)
-    proposed, missing = card_proposals(facts)
+    prior_approval = (row.get("automation", {}).get("commercial_flow") or {}).get("card_approval")
+    enhanced = not prior_approval or prior_approval.get("editorial_schema") == 2
+    proposed, missing = card_proposals(facts, enhanced=enhanced)
     # A name alone can support a partial title, never an inferred presentation.
     if "title" not in proposed and source.get("product_name"):
         value = source["product_name"]
@@ -170,6 +183,10 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     from .commercial_flow import category_suggestions
 
     categories = category_suggestions(fields, facts, options, flow.db)["candidates"]
+    suggested_editorially = False
+    if enhanced and not categories and not fields.get("category") and not fields.get("subcategory"):
+        categories = suggest_categories(source.get("product_name"), options["categories"])
+        suggested_editorially = bool(categories)
     suggestion = [c["id"] for c in categories] if len(categories) in (1, 2) else []
     if len(suggestion) == 2:
         categories.sort(key=lambda c: bool(c["parent"]))
@@ -203,6 +220,17 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         pending_send.append("Categorías: falta una captura vigente que confirme los IDs; se conserva el destino")
     documents = research.documents(eid)
     citations = []
+    media_candidates = []
+    if enhanced and documents:
+        from app.services.documental.media_candidates import candidates
+        # Expose only already archived resources, never download a new image
+        # or grant its use. Existing media rights workflow stays authoritative.
+        media_candidates = [
+            {k: m.get(k) for k in ("kind", "url", "source_url", "authorization")}
+            for m in candidates(research, item)
+            if m.get("origin") == "ARCHIVED_PRODUCT_JSONLD"
+        ][:8]
+    research_links = reference_links(source, search_references(row), fields.get("brand")) if enhanced else []
     for fact in eligible:
         doc = next(d for d in documents if d.id == fact["document_id"])
         citations.append(
@@ -270,6 +298,10 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         "approved": bool(approval and approval.get("fingerprint") == pin),
         "source_notice": "Datos de Ecomm-App y citas de esta variante. Las referencias comerciales son candidatas, no hechos oficiales; revisalas al aprobar. No acredita derechos multimedia.",
         "secondary": secondary,
+        "editorial_schema": 2 if enhanced else 1,
+        "category_editorial_suggestion": suggested_editorially,
+        "research_links": research_links,
+        "media_candidates": media_candidates,
     }
 
 
@@ -480,6 +512,7 @@ def approve(flow, ident, choices):
                 "reviewed_sources_and_quotes": True,
                 "multimedia_permissions_granted": False,
                 "secondary_reference_review": secondary if secondary and secondary["id"] in required else None,
+                "editorial_schema": before["editorial_schema"],
             }
             # _update commits only after source review + facts + fiche succeeded.
             flow.service.queue._update(job, rows, "COMMERCIAL_CARD_HUMAN_APPROVED")

@@ -126,6 +126,11 @@ class SearchProvider:
         # One paid request per call. The queue reserves quota before each stage.
         if stage == "EAN_EXACT" and codes:
             terms = ['"' + code + '"' for code in sorted(codes)]
+        elif stage == "MANUFACTURER_PRODUCT" and identity.get("research_context", {}).get("secondary_brand_discovery"):
+            # Manufacturer pages frequently omit barcodes. This is discovery
+            # only; the documentary intake still independently checks identity.
+            brand = str(identity["research_context"]["secondary_brand_discovery"])
+            terms = [brand, name, "producto fabricante sitio oficial"]
         else:
             terms = [
                 *['"' + code + '"' for code in sorted(codes)],

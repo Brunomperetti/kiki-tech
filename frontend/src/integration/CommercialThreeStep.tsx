@@ -27,6 +27,9 @@ type Card = {
   missing_fields: string[];
   category_options: { id: number; name: string; parent: number | null }[];
   category_suggestion_ids: number[];
+  category_editorial_suggestion?: boolean;
+  research_links?: { url: string; title: string; kind: string }[];
+  media_candidates?: { url: string; kind: string; authorization: string }[];
   send_media_fields: string[];
   send_fields: string[];
   pending_send: string[];
@@ -692,6 +695,19 @@ export function CommercialThreeStep({
                   </select>
                 </label>
               </div>
+              {row.category_editorial_suggestion && !row.current.tiendanube?.categories && (
+                <p>Clasificación sugerida según el producto y las categorías reales. Confirmala al aprobar.</p>
+              )}
+              {!row.category_options.length && !row.approved && (
+                <button disabled={busy || !job || !completed || dirty.current || disabled}
+                  onClick={() => void run(async () => {
+                    if (!job) return;
+                    await request("/api/ecomm-app/workspace/channels/tn/submissions/options/refresh", {
+                      method: "POST", headers: { "X-CSRF-Token": csrf },
+                    });
+                    await loadCards(job);
+                  })}>Actualizar categorías de Tiendanube</button>
+              )}
               <p className="commercial-missing">
                 {row.current.tiendanube?.categories && (
                   <>
@@ -729,7 +745,25 @@ export function CommercialThreeStep({
                     ? `${row.fields.media.length} recursos asociados; el envío exige permisos vigentes.`
                     : "Sin recursos autorizados disponibles."}
                 </p>
+                {!!row.media_candidates?.length && (
+                  <details>
+                    <summary>Recursos encontrados · requieren autorización comercial</summary>
+                    {row.media_candidates.map((m) => (
+                      <p key={m.url}>{m.kind}: {m.url.startsWith("https://") ? <a href={m.url} target="_blank" rel="noopener noreferrer">Ver recurso</a> : m.url} · {m.authorization}</p>
+                    ))}
+                    <small>Los permisos se gestionan en Calidad e investigación avanzada. No se enviarán recursos sin autorización.</small>
+                  </details>
+                )}
               </div>
+              {!!row.research_links?.length && (
+                <details>
+                  <summary>Referencias adicionales de investigación</summary>
+                  {row.research_links.map((r) => (
+                    <p key={r.url}><a href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a> · {r.kind}</p>
+                  ))}
+                  <small>Estas referencias no acreditan identidad, derechos ni hechos oficiales.</small>
+                </details>
+              )}
               {row.citations.some((c) => c.secondary) && (
                 <p className="commercial-missing">
                   Marca candidata por EAN: contrastá las referencias comerciales antes de aprobar.

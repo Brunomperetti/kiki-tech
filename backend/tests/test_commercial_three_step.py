@@ -340,7 +340,9 @@ def test_secondary_candidate_approval_is_editorial_not_official(engine, factory)
         assert not row["approved"]
         assert len(row["citations"]) == 2
         assert not db.get(Dossier, IDENT).facts
-        assert len(search.calls) == 1
+        assert len(search.calls) == 2
+        assert search.calls[1]["search_stage"] == "MANUFACTURER_PRODUCT"
+        assert search.calls[1]["research_context"]["secondary_brand_discovery"] == "Dr Cacao"
         assert not http.requests
         result = approve(flow, job["id"], [decision(row)])
         assert result["items"][0]["state"] == "SAVED_DRAFT", result
@@ -351,3 +353,35 @@ def test_secondary_candidate_approval_is_editorial_not_official(engine, factory)
         assert not db.get(Dossier, IDENT).facts
         assert not saved["fields"]["media"]
         assert cards(flow, job["id"])["items"][0]["approved"]
+
+
+def test_editorial_category_and_title_are_suggestions_only():
+    from app.services.documental.commercial_enrichment import suggest_categories, commercial_title, usage_clause
+    options = [
+        {"id": 10, "name": "Alimentos y Bebidas", "parent": None},
+        {"id": 20, "name": "Dulces y Chocolates", "parent": 10},
+        {"id": 30, "name": "Pastas", "parent": 10},
+    ]
+    assert [c["id"] for c in suggest_categories("BARRA DE CHOCOLATE 80 % DR", options)] == [10, 20]
+    assert [c["id"] for c in suggest_categories("FIDEOS DE ARROZ FETTUCCINI X", options)] == [10, 30]
+    assert not suggest_categories("BARRA DE CHOCOLATE 80 % DR", options + [{"id": 40, "name": "Chocolates y Golosinas", "parent": 10}])
+    assert not suggest_categories("BARRA DE CHOCOLATE 80 % DR", [])
+    assert commercial_title("Barra de chocolate 80 % DR", "Dr Cacao") == "Barra de chocolate 80 % · Dr Cacao"
+    assert commercial_title("Chocolate Dr Cacao", "Dr Cacao") == "Chocolate Dr Cacao"
+    assert usage_clause("BARRA DE CHOCOLATE 80 % DR")
+    assert not usage_clause("Desconocido")
+
+
+def test_enhanced_copy_cites_brand_and_does_not_invent_composition():
+    from app.services.commercial_cards import card_proposals
+    facts = [
+        {"id": "api:1:product_name", "field": "product_name", "value": "BARRA DE CHOCOLATE 80 % DR", "unit": None},
+        {"id": "secondary:abc", "field": "brand", "value": "Dr Cacao", "unit": None},
+    ]
+    proposals, _ = card_proposals(facts, enhanced=True)
+    assert proposals["title"]["value"] == "Barra de chocolate 80 % · Dr Cacao"
+    assert "secondary:abc" in proposals["title"]["evidence_ids"]
+    assert "recetas y postres" in proposals["description"]["value"]
+    assert "sin azúcar" not in proposals["description"]["value"]
+    assert "presentation" not in proposals
+    assert "manufacturer" not in proposals
