@@ -293,7 +293,10 @@ def test_secondary_ean_brand_needs_label_and_two_matching_domains():
     candidate = secondary_brand(source, refs)
     assert candidate and candidate["value"] == "Dr Cacao"
     assert candidate["origin"] == "SECONDARY_EAN_CANDIDATE"
-    assert len(candidate["references"]) == 3
+    # The third reference lacks the product-name token (chocolate);
+    # conservatively do not use it as support even with the exact barcode.
+    assert len(candidate["references"]) == 2
+    assert {ref["url"] for ref in candidate["references"]} == {refs[0]["url"], refs[1]["url"]}
     assert secondary_brand(source, refs[:1]) is None
     wrong = {**refs[1], "title": "Chocolate DR Cacao 100% - Store"}
     assert secondary_brand(source, [refs[0], wrong]) is None

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { request } from "./catalog-adapter";
+import { CatalogError, request } from "./catalog-adapter";
 import "./commercial-three-step.css";
 import type { EcommEditableFields } from "../types/ecomm-app";
 
@@ -281,8 +281,12 @@ export function CommercialThreeStep({
     // This is a Tiendanube read; failure must not block completing content.
     try {
       const path = "/api/ecomm-app/workspace/channels/tn/submissions/options";
-      const options = await request(path + "/current", {});
-      if (options.status === 409 || options.status === 404) {
+      try {
+        await request(path + "/current");
+      } catch (error) {
+        if (!(error instanceof CatalogError) || ![404, 409].includes(error.status)) {
+          throw error;
+        }
         await request(path + "/refresh", {
           method: "POST",
           headers: { "X-CSRF-Token": csrf },
