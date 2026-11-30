@@ -55,8 +55,9 @@ def collect_documents(flow, job_id, ids):
                         "document_id": doc.id,
                         "processing": {},
                     }
-                    receipt_for_document(flow.db, probe, doc.id, allow_current=True)
+                    # Match provenance review's Control -> Document lock order.
                     research = Research(AtomicSession(flow.db), flow.session)
+                    receipt_for_document(flow.db, probe, doc.id, allow_current=True)
                     case = research.dossier(row["ecomm_id"])
                     research.extract(row["ecomm_id"], case.version, doc.id, doc.version)
             except ValueError:

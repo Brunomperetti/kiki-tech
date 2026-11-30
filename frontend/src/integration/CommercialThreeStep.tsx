@@ -1009,6 +1009,8 @@ export function CommercialThreeStep({
               </details>
               {job && (
                 <CommercialResourceReview
+                  key={job.id + ":" + row.ecomm_id}
+                  cardFingerprint={row.fingerprint}
                   jobId={job.id}
                   id={row.ecomm_id}
                   csrf={csrf}

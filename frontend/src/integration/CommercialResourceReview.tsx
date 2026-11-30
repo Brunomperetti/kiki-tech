@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { request } from "./catalog-adapter";
 
 type Asset = {
@@ -37,17 +37,22 @@ type Registry = {
 export function CommercialResourceReview({
   jobId,
   id,
+  cardFingerprint,
   csrf,
   disabled,
   onChanged,
 }: {
   jobId: string;
   id: string;
+  cardFingerprint: string;
   csrf: string;
   disabled: boolean;
   onChanged: () => Promise<void>;
 }) {
   const [data, setData] = useState<Registry>();
+  const [loadedFingerprint, setLoadedFingerprint] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [asset, setAsset] = useState<Asset>(),
@@ -95,7 +100,30 @@ export function CommercialResourceReview({
   }
   async function load() {
     setData(await api(`${root}/resources/${id}`));
+    setLoadedFingerprint(cardFingerprint);
   }
+  // A parent save or evidence change invalidates the displayed CAS versions.
+  // Hide old controls until the current registry arrives; ignore late reads.
+  useEffect(() => {
+    if (!expanded || busy) return;
+    let active = true;
+    setError("");
+    setAsset(undefined);
+    setPreview(undefined);
+    setData(undefined);
+    setLoadedFingerprint("");
+    void api(`${root}/resources/${id}`).then((value: Registry) => {
+      if (active) {
+        setData(value);
+        setLoadedFingerprint(cardFingerprint);
+      }
+    }).catch((e: Error) => {
+      if (active) setError(e.message);
+    });
+    return () => { active = false; };
+    // api uses only root, id and csrf for this GET.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expanded, busy, cardFingerprint, reload, root, id, csrf]);
   async function rights(decision: "APPROVED" | "REJECTED" | "REVOKED") {
     const doc = data?.documents.find((d) => d.id === document);
     if (
@@ -130,17 +158,20 @@ export function CommercialResourceReview({
     await onChanged();
   }
   return (
-    <details className="commercial-citations" data-testid={`resources-${id}`}>
-      <summary
-        onClick={() => {
-          if (!data) void run(load);
-        }}
-      >
+    <details className="commercial-citations" data-testid={`resources-${id}`} onToggle={(e) => {
+      setExpanded(e.currentTarget.open);
+      if (!e.currentTarget.open) {
+        setLoadedFingerprint("");
+        setData(undefined);
+      }
+    }}>
+      <summary>
         Imágenes y videos · revisar recursos y permisos
       </summary>
       {busy && <p role="status">Comprobando originales y permisos…</p>}
-      {error && <p role="alert">{error}</p>}
-      {data && (
+      {error && <p role="alert">{error} <button disabled={busy || disabled} onClick={() => setReload((n) => n + 1)}>Actualizar recursos</button></p>}
+      {!busy && expanded && !error && (!data || loadedFingerprint !== cardFingerprint) && <p role="status">Actualizando versiones de la ficha…</p>}
+      {data && loadedFingerprint === cardFingerprint && (
         <>
           {!data.candidates.length && (
             <p>

@@ -46,6 +46,9 @@ test("enriquecimiento respaldado y permisos dentro de los tres pasos", async ({
     .getByRole("button", { name: "Aprobar ficha", exact: true })
     .click();
   await expect(card).toContainText("Aprobada y guardada");
+  const resourcesPanel = card.getByTestId(`resources-${id}`);
+  await resourcesPanel.getByText("Imágenes y videos · revisar recursos y permisos", { exact: true }).click();
+  await expect(resourcesPanel.getByRole("button", { name: "Revisar autorización" }).first()).toBeVisible();
   const open = card.getByText("Mejorar redacción con IA", { exact: true });
   await open.click();
   await card
@@ -64,11 +67,8 @@ test("enriquecimiento respaldado y permisos dentro de los tres pasos", async ({
   await expect(card).toContainText("Aprobada y guardada");
   await card.getByText(/^Respaldo y datos contradictorios/).click();
   await expect(card).toContainText("campos con contenido");
-  await card
-    .getByText("Imágenes y videos · revisar recursos y permisos", {
-      exact: true,
-    })
-    .click();
+  // The panel remains open across editorial approval and reloads its registry.
+  await expect(resourcesPanel.getByRole("button", { name: "Revisar autorización" }).first()).toBeVisible();
   await expect(card).toContainText("permisos");
   if (info.project.name === "desktop") {
     const resources = card.getByTestId(`resources-${id}`);
