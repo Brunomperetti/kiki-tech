@@ -152,13 +152,15 @@ export function CommercialThreeStep({
     if (!alive.current) return;
     setCards(data.items);
     setJob(data.job);
-    setCategories(
+    setCategories((old) =>
       Object.fromEntries(
         (data.items as Card[]).map((r) => [
           r.ecomm_id,
-          r.fields.tiendanube?.categories
-            ? r.fields.tiendanube.categories.split(",").map(Number)
-            : r.category_suggestion_ids,
+          categoryTouched.current.has(r.ecomm_id)
+            ? old[r.ecomm_id] || []
+            : r.fields.tiendanube?.categories
+              ? r.fields.tiendanube.categories.split(",").map(Number)
+              : r.approved ? [] : r.category_suggestion_ids,
         ]),
       ),
     );
@@ -314,7 +316,7 @@ export function CommercialThreeStep({
           ),
         category_ids:
           categoryTouched.current.has(r.ecomm_id) ||
-          !r.current.tiendanube?.categories
+          (!r.approved && !r.current.tiendanube?.categories)
             ? categories[r.ecomm_id] || []
             : undefined,
         reason:
@@ -324,27 +326,23 @@ export function CommercialThreeStep({
     const failures = result.items.filter(
       (r: { state: string }) => r.state === "CONFLICT",
     );
-    const failedIds = new Set<string>(
-      failures.map((r: { ecomm_id: string }) => r.ecomm_id),
+    const savedIds = new Set<string>(
+      result.items
+        .filter((r: { state: string }) => r.state === "SAVED_DRAFT")
+        .map((r: { ecomm_id: string }) => r.ecomm_id),
     );
     const retained = Object.fromEntries(
-      Object.entries(edits).filter(([id]) => failedIds.has(id)),
+      Object.entries(edits).filter(([id]) => !savedIds.has(id)),
     );
-    setEditing((old) => new Set([...old].filter((id) => failedIds.has(id))));
+    setEditing((old) => new Set([...old].filter((id) => !savedIds.has(id))));
     setEdits(retained);
-    dirty.current = Object.keys(retained).length > 0;
     categoryTouched.current = new Set(
-      [...categoryTouched.current].filter((id) => failedIds.has(id)),
+      [...categoryTouched.current].filter((id) => !savedIds.has(id)),
     );
+    dirty.current =
+      Object.keys(retained).length > 0 || categoryTouched.current.size > 0;
     setPreview(undefined);
     await loadCards(job);
-    if (failedIds.size)
-      setCategories((old) => ({
-        ...old,
-        ...Object.fromEntries(
-          Object.entries(categories).filter(([id]) => failedIds.has(id)),
-        ),
-      }));
     setMessage(
       `${result.items.length - failures.length} fichas aprobadas y guardadas.`,
     );

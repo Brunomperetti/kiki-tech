@@ -245,3 +245,22 @@ def test_optional_seo_over_channel_limit_remains_in_editor_but_not_partial_send(
         row = cards(flow, job["id"])["items"][0]
         assert "name" in row["send_fields"] and "seo_title" not in row["send_fields"]
         assert row["fields"]["seo_title"] == fields["seo_title"].strip() and row["pending_send"]
+
+
+def test_explicit_empty_categories_clear_only_local_selection(engine, factory):
+    with Session(engine) as db:
+        flow = CommercialFlow(db, USER)
+        job = flow.create(str(uuid4()), [IDENT], background=False, simple=True)
+        flow.step(job["id"], job["revision"])
+        editor = EcommApiProductWorkspace(db)
+        saved = editor.get(IDENT)
+        fields = deepcopy(saved["fields"])
+        fields["tiendanube"] = {"categories": "1,2,3", "clear_categories": "SI", "tags": "conservar"}
+        editor.save(IDENT, fields, "DRAFT", saved["version"], session=USER)
+        row = cards(flow, job["id"])["items"][0]
+        result = approve(flow, job["id"], [decision(row, category_ids=[])])
+        assert result["items"][0]["state"] == "SAVED_DRAFT", result
+        final = cards(flow, job["id"])["items"][0]
+        assert final["approved"]
+        assert editor.get(IDENT)["fields"]["tiendanube"] == {"tags": "conservar"}
+        assert "categories" not in final["send_fields"]

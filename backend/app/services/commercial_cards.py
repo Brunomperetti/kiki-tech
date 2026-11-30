@@ -135,7 +135,11 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         send_fields.remove("seo_title")
         pending_send.append("Título SEO: reducir a 70 caracteres antes de enviarlo")
     selected_categories = str(fields.get("tiendanube", {}).get("categories") or "")
-    if selected_categories and any(code.strip() not in {str(c["id"]) for c in options["categories"]} for code in selected_categories.split(",")):
+    if not selected_categories:
+        # "Enviar sin categoría" omits this field; never delete remote categories
+        # implicitly, even if an advanced editor requested a clear previously.
+        send_fields.remove("categories")
+    elif any(code.strip() not in {str(c["id"]) for c in options["categories"]} for code in selected_categories.split(",")):
         send_fields.remove("categories")
         pending_send.append("Categorías: falta una captura vigente que confirme los IDs; se conserva el destino")
     documents = research.documents(eid)
@@ -349,7 +353,12 @@ def approve(flow, ident, choices):
             # only newly chosen pairs use this simplified UI's hierarchy rules.
             previous_categories = str(before["current"].get("tiendanube", {}).get("categories") or "")
             unchanged_categories = previous_categories == ",".join(str(i) for i in category_ids or [])
-            if category_ids and not unchanged_categories:
+            if category_ids == []:
+                channel = deepcopy(merged.get("tiendanube", {}))
+                channel.pop("categories", None)
+                channel.pop("clear_categories", None)
+                merged["tiendanube"] = channel
+            elif category_ids and not unchanged_categories:
                 options = before["category_options"]
                 selected_categories = [
                     next((c for c in options if c["id"] == i), None)

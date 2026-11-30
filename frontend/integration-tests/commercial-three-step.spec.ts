@@ -203,6 +203,21 @@ test("20 productos: completar y aprobar juntos sin procedimientos técnicos", as
   await expect(
     flow.getByRole("button", { name: "Enviar a Tiendanube", exact: true }),
   ).toBeEnabled();
+  // Individual approval must not discard edits on other cards.
+  const firstCard = flow.locator(".commercial-card").nth(0);
+  const secondCard = flow.locator(".commercial-card").nth(1);
+  await firstCard.getByRole("button", { name: "Editar ficha", exact: true }).click();
+  await secondCard.getByRole("button", { name: "Editar ficha", exact: true }).click();
+  const secondDescription = secondCard.getByRole("textbox", { name: /^Descripción [0-9]+$/ });
+  const secondEdit = (await secondDescription.inputValue()).split("\n")[0];
+  await secondDescription.fill(secondEdit);
+  await firstCard.getByRole("button", { name: "Aprobar cambios", exact: true }).click();
+  await expect(firstCard.getByRole("button", { name: "Aprobada y guardada", exact: true })).toBeVisible();
+  await expect(secondDescription).toBeEditable();
+  await expect(secondDescription).toHaveValue(secondEdit);
+  await expect(flow.getByRole("button", { name: "Enviar a Tiendanube", exact: true })).toBeDisabled();
+  await secondCard.getByRole("button", { name: "Aprobar cambios", exact: true }).click();
+  await expect(flow.getByRole("button", { name: "Enviar a Tiendanube", exact: true })).toBeEnabled();
   await flow.evaluate((node) => node.scrollIntoView({ block: "start" }));
   await page.screenshot({
     path: `artifacts/commercial-three-step-batch-${info.project.name}.png`,
