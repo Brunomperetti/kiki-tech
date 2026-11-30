@@ -487,18 +487,21 @@ class Proposals:
         self.db.flush()
         return self.serialize(record, edit, item, facts, fingerprint)
 
-    def generate_ai(self, ident, expected_version):
+    def generate_ai(self, ident, expected_version, *, commercial_flow=False):
         """One paid request at operator click, never a product or channel write.
 
         The existing 10/day Ecomm AI quota is shared. If the input changes while
         OpenAI responds, discard its output and retain the intact source/editor.
         """
         settings = get_settings()
-        if not (
+        allowed = (
+            settings.kiki_v2_ai_generation_enabled and settings.kiki_ai_enabled
+            and settings.kiki_document_workspace_enabled
+        ) if commercial_flow else (
             settings.kiki_document_ai_generation_enabled
-            and settings.kiki_ai_api_key.strip()
             and ident == settings.kiki_document_ai_pilot_id
-        ):
+        )
+        if not (allowed and settings.kiki_ai_api_key.strip()):
             raise ValueError(
                 "IA documental no habilitada para esta variante o falta conexión OpenAI."
             )
@@ -525,10 +528,11 @@ class Proposals:
         baseline, missing = self.generate_fields(facts)
         # Release the editor lock before making a network call. Quota is
         # reserved and committed first, with no automatic retries.
-        self.db.commit()
-        reservation = EcommAiEditor(self.db)._reserve(ident)
+        reservation = EcommAiEditor(self.db)._reserve(ident, prevent_uncertain_repeat=True)
         try:
-            generated, usage = call_openai(facts, settings.kiki_ai_model, settings.kiki_ai_api_key)
+            # context() has just checked state, citation, identity, source,
+            # conflicts and expiry. Never take a client-provided verified flag.
+            generated, usage = call_openai([{**f, "verified": True} for f in facts], settings.kiki_ai_model, settings.kiki_ai_api_key)
         except EvidenceAIError as exc:
             # Keep the precise, non-sensitive failure category in the existing
             # 32-character status field. No model text or API key is logged.
@@ -673,6 +677,16 @@ class Proposals:
             raise ValueError(
                 "El guardado debe contener sólo la selección revisada sobre la misma versión, como borrador."
             )
+        self.mark_applied(record, edit, selected)
+        # Existing service performs validation, CAS, history and the single commercial commit.
+        result = self.workspace.save(ident, merged, "DRAFT", body.expected_version)
+        self.db.commit()  # also covers existing editor's unchanged-fields no-op
+        return result
+
+    def mark_applied(self, record, edit, selected):
+        """Shared audit transition after validated field review, before editor CAS."""
+        if record.review_status != "REVIEWED":
+            raise ValueError("La propuesta requiere revisión antes de guardarse")
         record.review_status = "APPLIED"
         record.reviewed_at = datetime.fromisoformat(now())
         record.review_note = (
@@ -687,7 +701,3 @@ class Proposals:
                 "selected_fields": list(selected),
             }
         ]
-        # Existing service performs validation, CAS, history and the single commercial commit.
-        result = self.workspace.save(ident, merged, "DRAFT", body.expected_version)
-        self.db.commit()  # also covers existing editor's unchanged-fields no-op
-        return result

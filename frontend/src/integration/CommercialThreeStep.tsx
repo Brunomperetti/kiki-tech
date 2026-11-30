@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CatalogError, request } from "./catalog-adapter";
 import "./commercial-three-step.css";
+import { CommercialResourceReview } from "./CommercialResourceReview";
 import type { EcommEditableFields } from "../types/ecomm-app";
 
 const root = "/api/ecomm-app/workspace/commercial-flow";
@@ -20,7 +21,13 @@ type Card = {
   fingerprint: string;
   approved: boolean;
   workspace_version: number;
-  identity: { product_name: string; variant_description: string; sku: string; stock_at_capture?: number | null; captured_at?: string };
+  identity: {
+    product_name: string;
+    variant_description: string;
+    sku: string;
+    stock_at_capture?: number | null;
+    captured_at?: string;
+  };
   fields: EcommEditableFields;
   current: EcommEditableFields;
   changes: Record<string, { value: unknown }>;
@@ -32,6 +39,30 @@ type Card = {
   category_editorial_suggestion?: boolean;
   research_links?: { url: string; title: string; kind: string }[];
   media_candidates?: { url: string; kind: string; authorization: string }[];
+  copy_suggestion?: {
+    id: number;
+    revision: number;
+    fields: Record<string, { value: string; evidence_ids: string[] }>;
+    usage?: { model: string };
+  };
+  source_comparison?: {
+    documents: number;
+    contradictions: number;
+    excluded?: { field: string; document_id: string; reasons: string[] }[];
+    fields: {
+      field: string;
+      state: string;
+      sources: {
+        value: string;
+        unit?: string;
+        url: string;
+        quote: string;
+        location: string;
+        document_id: string;
+      }[];
+    }[];
+  };
+  completion?: { total_fields: number };
   send_media_fields: string[];
   send_fields: string[];
   pending_send: string[];
@@ -66,6 +97,9 @@ type Receipt = {
   payload_preview?: unknown;
 };
 const names: Record<string, string> = {
+  product_name: "Nombre del producto",
+  characteristics: "Características",
+  storage_conditions: "Conservación",
   title: "Título",
   short_title: "Título corto",
   description: "Descripción",
@@ -115,6 +149,10 @@ export function CommercialThreeStep({
     {},
   );
   const [editing, setEditing] = useState<Set<string>>(new Set());
+  const [copyAvailable, setCopyAvailable] = useState(false);
+  const [copyUsed, setCopyUsed] = useState<
+    Record<string, { id: number; revision: number }>
+  >({});
   const [categories, setCategories] = useState<Record<string, number[]>>({});
   const [selected, setSelected] = useState<string[]>([]);
   const [preview, setPreview] = useState<{
@@ -157,6 +195,7 @@ export function CommercialThreeStep({
     const data = await api(`${root}/${current.id}/cards`);
     if (!alive.current) return;
     setCards(data.items);
+    setCopyAvailable(data.copy_available === true);
     setJob(data.job);
     setCategories((old) =>
       Object.fromEntries(
@@ -166,7 +205,9 @@ export function CommercialThreeStep({
             ? old[r.ecomm_id] || []
             : r.fields.tiendanube?.categories
               ? r.fields.tiendanube.categories.split(",").map(Number)
-              : r.approved ? [] : r.category_suggestion_ids,
+              : r.approved
+                ? []
+                : r.category_suggestion_ids,
         ]),
       ),
     );
@@ -289,7 +330,10 @@ export function CommercialThreeStep({
       try {
         await request(path + "/current");
       } catch (error) {
-        if (!(error instanceof CatalogError) || ![404, 409].includes(error.status)) {
+        if (
+          !(error instanceof CatalogError) ||
+          ![404, 409].includes(error.status)
+        ) {
           throw error;
         }
         await request(path + "/refresh", {
@@ -311,6 +355,7 @@ export function CommercialThreeStep({
     categoryTouched.current.clear();
     setJob(data);
     setConfirm(false);
+    setCopyUsed({});
     setEditing(new Set());
     setEdits({});
     dirty.current = false;
@@ -333,6 +378,8 @@ export function CommercialThreeStep({
       items: chosen.map((r) => ({
         ecomm_id: r.ecomm_id,
         expected_fingerprint: r.fingerprint,
+        copy_id: copyUsed[r.ecomm_id]?.id,
+        copy_revision: copyUsed[r.ecomm_id]?.revision,
         fields:
           edits[r.ecomm_id] ||
           Object.fromEntries(
@@ -343,7 +390,11 @@ export function CommercialThreeStep({
           (!r.approved && !r.current.tiendanube?.categories)
             ? categories[r.ecomm_id] || []
             : undefined,
-        include_suggested_tags: !!r.tag_suggestion && !r.approved && !r.existing_channel_link && !edits[r.ecomm_id],
+        include_suggested_tags:
+          !!r.tag_suggestion &&
+          !r.approved &&
+          !r.existing_channel_link &&
+          !edits[r.ecomm_id],
         reason:
           "Revisé la ficha visual, la identidad, las fuentes, las citas y los tags sugeridos para un producto nuevo; apruebo únicamente estos datos para el borrador comercial.",
       })),
@@ -355,6 +406,11 @@ export function CommercialThreeStep({
       result.items
         .filter((r: { state: string }) => r.state === "SAVED_DRAFT")
         .map((r: { ecomm_id: string }) => r.ecomm_id),
+    );
+    setCopyUsed((old) =>
+      Object.fromEntries(
+        Object.entries(old).filter(([id]) => !savedIds.has(id)),
+      ),
     );
     const retained = Object.fromEntries(
       Object.entries(edits).filter(([id]) => !savedIds.has(id)),
@@ -381,15 +437,54 @@ export function CommercialThreeStep({
           .join(" · "),
       );
   }
+  async function improveCopy(rows: Card[]) {
+    if (
+      !job ||
+      !rows.length ||
+      !window.confirm(
+        `¿Mejorar la redacción de ${rows.length} fichas usando sólo hechos documentales aprobados? Se aplica la cuota IA existente; no se guarda ni se envía automáticamente.`,
+      )
+    )
+      return;
+    const value = await api(`${root}/${job.id}/copy`, {
+      confirm: true,
+      items: rows.map((r) => ({
+        ecomm_id: r.ecomm_id,
+        expected_fingerprint: r.fingerprint,
+      })),
+    });
+    await loadCards(job);
+    const blocked = value.items.filter(
+      (r: { state: string }) => r.state === "BLOCKED",
+    );
+    setMessage(
+      `${value.items.length - blocked.length} propuestas disponibles para revisar.`,
+    );
+    if (blocked.length)
+      setError(
+        blocked
+          .map(
+            (r: { ecomm_id: string; reason: string }) =>
+              `${r.ecomm_id}: ${r.reason}`,
+          )
+          .join(" · "),
+      );
+  }
   async function prepare() {
     if (!job) return;
+    // A completed background creation can appear in receipts before the last
+    // card read sees its new link. Re-read before choosing update fields so a
+    // stale new-product tag suggestion never replaces existing channel tags.
+    const current = await api(`${root}/${job.id}/cards`);
+    setCards(current.items);
     const data = await api(`${root}/${job.id}/sends/preview`, {
       request_key: crypto.randomUUID(),
       confirm: true,
       items: selected.map((id) => ({
         ecomm_id: id,
         selected_fields:
-          cards.find((r) => r.ecomm_id === id)?.send_fields || [],
+          (current.items as Card[]).find((r) => r.ecomm_id === id)
+            ?.send_fields || [],
         reason:
           "Revisé y aprobé esta ficha, su identidad y el destino. Enviar sólo contenido disponible; conservar precios, stock y campos no seleccionados.",
       })),
@@ -536,6 +631,21 @@ export function CommercialThreeStep({
           </button>
         </div>
         {!job && <p>Las fichas aparecerán aquí listas para revisar.</p>}
+        {copyAvailable && (
+          <button
+            disabled={
+              busy ||
+              disabled ||
+              dirty.current ||
+              !cards.some((r) => r.approved)
+            }
+            onClick={() =>
+              void run(() => improveCopy(cards.filter((r) => r.approved)))
+            }
+          >
+            Mejorar redacción de fichas aprobadas
+          </button>
+        )}
         <div className="commercial-card-grid">
           {cards.map((row) => (
             <article
@@ -698,24 +808,49 @@ export function CommercialThreeStep({
                   </select>
                 </label>
               </div>
-              {!!row.tag_suggestion && !row.approved && !row.existing_channel_link && (
-                <p><b>Tags sugeridos:</b> {row.tag_suggestion}. {edits[row.ecomm_id] ? "No se guardarán automáticamente si editaste texto; revisá los tags en la ficha avanzada." : "Se guardarán al aprobar esta ficha nueva."}</p>
-              )}
+              {!!row.tag_suggestion &&
+                !row.approved &&
+                !row.existing_channel_link && (
+                  <p>
+                    <b>Tags sugeridos:</b> {row.tag_suggestion}.{" "}
+                    {edits[row.ecomm_id]
+                      ? "No se guardarán automáticamente si editaste texto; revisá los tags en la ficha avanzada."
+                      : "Se guardarán al aprobar esta ficha nueva."}
+                  </p>
+                )}
               {row.current.tiendanube?.tags && (
-                <p><b>Tags guardados:</b> {row.current.tiendanube.tags}</p>
+                <p>
+                  <b>Tags guardados:</b> {row.current.tiendanube.tags}
+                </p>
               )}
-              {row.category_editorial_suggestion && !row.current.tiendanube?.categories && (
-                <p>Clasificación sugerida según el producto y las categorías reales. Confirmala al aprobar.</p>
-              )}
+              {row.category_editorial_suggestion &&
+                !row.current.tiendanube?.categories && (
+                  <p>
+                    Clasificación sugerida según el producto y las categorías
+                    reales. Confirmala al aprobar.
+                  </p>
+                )}
               {!row.category_options.length && !row.approved && (
-                <button disabled={busy || !job || !completed || dirty.current || disabled}
-                  onClick={() => void run(async () => {
-                    if (!job) return;
-                    await request("/api/ecomm-app/workspace/channels/tn/submissions/options/refresh", {
-                      method: "POST", headers: { "X-CSRF-Token": csrf },
-                    });
-                    await loadCards(job);
-                  })}>Actualizar categorías de Tiendanube</button>
+                <button
+                  disabled={
+                    busy || !job || !completed || dirty.current || disabled
+                  }
+                  onClick={() =>
+                    void run(async () => {
+                      if (!job) return;
+                      await request(
+                        "/api/ecomm-app/workspace/channels/tn/submissions/options/refresh",
+                        {
+                          method: "POST",
+                          headers: { "X-CSRF-Token": csrf },
+                        },
+                      );
+                      await loadCards(job);
+                    })
+                  }
+                >
+                  Actualizar categorías de Tiendanube
+                </button>
               )}
               <p className="commercial-missing">
                 {row.current.tiendanube?.categories && (
@@ -747,6 +882,140 @@ export function CommercialThreeStep({
                   información disponible.
                 </p>
               )}
+              {row.source_comparison && (
+                <details className="commercial-citations">
+                  <summary>
+                    Respaldo y datos contradictorios ·{" "}
+                    {row.source_comparison.documents} documentos ·{" "}
+                    {row.source_comparison.contradictions} contradicciones
+                  </summary>
+                  <p>
+                    {
+                      Object.entries(row.fields).filter(
+                        ([k, v]) =>
+                          k !== "tiendanube" &&
+                          (Array.isArray(v) ? v.length > 0 : !!v),
+                      ).length
+                    }
+                    /{row.completion?.total_fields || 18} campos con contenido.
+                    La presencia no acredita verificación.
+                  </p>
+                  {row.source_comparison.excluded?.map((entry, index) => (
+                    <p key={`${entry.document_id}-${index}`} role="status">
+                      {names[entry.field] || entry.field}:{" "}
+                      {entry.reasons.join(" · ")}
+                    </p>
+                  ))}
+                  {row.source_comparison.fields.map((f) => (
+                    <section key={f.field}>
+                      <b>
+                        {names[f.field] || f.field} ·{" "}
+                        {f.state === "CONTRADICTION"
+                          ? "Contradicción: resolver antes de completar este dato"
+                          : f.state === "CORROBORATED"
+                            ? "Coincide en varios documentos"
+                            : "Un documento"}
+                      </b>
+                      {f.sources.map((c) => (
+                        <blockquote key={c.document_id}>
+                          {c.value} {c.unit} · «{c.quote}»
+                          <small
+                            style={{
+                              display: "block",
+                              overflowWrap: "anywhere",
+                            }}
+                          >
+                            {c.url} · {c.location}
+                          </small>
+                        </blockquote>
+                      ))}
+                    </section>
+                  ))}
+                </details>
+              )}
+              <details className="commercial-citations">
+                <summary>Mejorar redacción con IA</summary>
+                <button
+                  disabled={
+                    busy ||
+                    disabled ||
+                    dirty.current ||
+                    !row.approved ||
+                    !copyAvailable
+                  }
+                  onClick={() => void run(() => improveCopy([row]))}
+                >
+                  Mejorar redacción respaldada
+                </button>
+                {!copyAvailable && (
+                  <p>
+                    IA pendiente de habilitación en la configuración existente.
+                    El completado documental continúa disponible.
+                  </p>
+                )}
+                {!row.approved && (
+                  <p>
+                    Aprobá los hechos de esta ficha antes de solicitar
+                    redacción.
+                  </p>
+                )}
+                {row.copy_suggestion && (
+                  <section aria-label={`Comparación IA ${row.ecomm_id}`}>
+                    {Object.entries(row.copy_suggestion.fields).map(
+                      ([key, field]) => (
+                        <div key={key}>
+                          <b>{names[key] || key}</b>
+                          <p>
+                            Actual:{" "}
+                            {String(
+                              row.current[key as keyof EcommEditableFields] ||
+                                "Pendiente",
+                            )}
+                          </p>
+                          <p>Propuesta: {field.value}</p>
+                          <small>
+                            Respaldo: {field.evidence_ids.join(", ")}
+                          </small>
+                          <button
+                            disabled={busy || disabled}
+                            onClick={() => {
+                              dirty.current = true;
+                              setCopyUsed((old) => ({
+                                ...old,
+                                [row.ecomm_id]: {
+                                  id: row.copy_suggestion!.id,
+                                  revision: row.copy_suggestion!.revision,
+                                },
+                              }));
+                              setEditing(
+                                (old) => new Set([...old, row.ecomm_id]),
+                              );
+                              setEdits((old) => ({
+                                ...old,
+                                [row.ecomm_id]: {
+                                  ...old[row.ecomm_id],
+                                  [key]: field.value,
+                                },
+                              }));
+                            }}
+                          >
+                            Usar propuesta de {names[key] || key}
+                          </button>
+                        </div>
+                      ),
+                    )}
+                  </section>
+                )}
+              </details>
+              {job && (
+                <CommercialResourceReview
+                  jobId={job.id}
+                  id={row.ecomm_id}
+                  csrf={csrf}
+                  disabled={busy || disabled || dirty.current}
+                  onChanged={() => loadCards(job)}
+                />
+              )}
               <div className="commercial-media">
                 <b>Imágenes y videos</b>
                 <p>
@@ -756,11 +1025,30 @@ export function CommercialThreeStep({
                 </p>
                 {!!row.media_candidates?.length && (
                   <details>
-                    <summary>Recursos encontrados · requieren autorización comercial</summary>
+                    <summary>
+                      Recursos encontrados · requieren autorización comercial
+                    </summary>
                     {row.media_candidates.map((m) => (
-                      <p key={m.url}>{m.kind}: {m.url.startsWith("https://") ? <a href={m.url} target="_blank" rel="noopener noreferrer">Ver recurso</a> : m.url} · {m.authorization}</p>
+                      <p key={m.url}>
+                        {m.kind}:{" "}
+                        {m.url.startsWith("https://") ? (
+                          <a
+                            href={m.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Ver recurso
+                          </a>
+                        ) : (
+                          m.url
+                        )}{" "}
+                        · {m.authorization}
+                      </p>
                     ))}
-                    <small>Los permisos se gestionan en Calidad e investigación avanzada. No se enviarán recursos sin autorización.</small>
+                    <small>
+                      Los permisos se gestionan en Calidad e investigación
+                      avanzada. No se enviarán recursos sin autorización.
+                    </small>
                   </details>
                 )}
               </div>
@@ -768,18 +1056,30 @@ export function CommercialThreeStep({
                 <details>
                   <summary>Referencias adicionales de investigación</summary>
                   {row.research_links.map((r) => (
-                    <p key={r.url}><a href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a> · {r.kind}</p>
+                    <p key={r.url}>
+                      <a href={r.url} target="_blank" rel="noopener noreferrer">
+                        {r.title}
+                      </a>{" "}
+                      · {r.kind}
+                    </p>
                   ))}
-                  <small>Estas referencias no acreditan identidad, derechos ni hechos oficiales.</small>
+                  <small>
+                    Estas referencias no acreditan identidad, derechos ni hechos
+                    oficiales.
+                  </small>
                 </details>
               )}
               {row.citations.some((c) => c.secondary) && (
                 <p className="commercial-missing">
-                  Marca candidata por EAN: contrastá las referencias comerciales antes de aprobar.
+                  Marca candidata por EAN: contrastá las referencias comerciales
+                  antes de aprobar.
                 </p>
               )}
               {row.citations.length > 0 && (
-                <details className="commercial-citations" open={row.citations.some((c) => c.secondary) || undefined}>
+                <details
+                  className="commercial-citations"
+                  open={row.citations.some((c) => c.secondary) || undefined}
+                >
                   <summary>
                     Fuentes de los datos · {row.citations.length}
                   </summary>
@@ -791,7 +1091,18 @@ export function CommercialThreeStep({
                       </b>
                       <p>«{c.quote}»</p>
                       <small>
-                        {c.url?.startsWith("https://") ? <a href={c.url} target="_blank" rel="noreferrer noopener">{c.url}</a> : c.url} · {c.location}
+                        {c.url?.startsWith("https://") ? (
+                          <a
+                            href={c.url}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                          >
+                            {c.url}
+                          </a>
+                        ) : (
+                          c.url
+                        )}{" "}
+                        · {c.location}
                         {c.source_pending
                           ? " · Se revisa al aprobar esta ficha"
                           : ""}
@@ -876,7 +1187,14 @@ export function CommercialThreeStep({
                     : `Actualizar producto ${r.target_product_id}`}
                 </p>
                 {r.operation === "CREATE_HIDDEN" ? (
-                  <p>Ficha nueva oculta: este envío no asigna precio ni inventario de venta. Stock Ecomm-App en última captura: {cards.find((c) => c.ecomm_id === r.ecomm_id)?.identity.stock_at_capture ?? "no disponible"}. Tiendanube puede dejar precio cero e inventario infinito; configurá ambos con autorización antes de publicar.</p>
+                  <p>
+                    Ficha nueva oculta: este envío no asigna precio ni
+                    inventario de venta. Stock Ecomm-App en última captura:{" "}
+                    {cards.find((c) => c.ecomm_id === r.ecomm_id)?.identity
+                      .stock_at_capture ?? "no disponible"}
+                    . Tiendanube puede dejar precio cero e inventario infinito;
+                    configurá ambos con autorización antes de publicar.
+                  </p>
                 ) : (
                   <p>Se conservan precios, stock y campos no seleccionados.</p>
                 )}

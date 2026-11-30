@@ -310,6 +310,12 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     approval = (row.get("automation", {}).get("commercial_flow") or {}).get(
         "card_approval"
     )
+    from .commercial_enrichment_operations import copy_proposal
+    from .documental.source_comparison import compare
+    from .documental.completion import proposal_completion
+    copy = copy_proposal(flow.db, flow.session, eid)
+    comparison = compare(research, item)
+    completion = proposal_completion(proposed, saved["fields"], {}, [f for f in eligible if f["state"] == "APPROVED"], current=True)
     from app.services.tiendanube_product_fields import linked_products
     links = linked_products(flow.db, str(get_settings().tiendanube_store_id), eid)
     tag_suggestion = ""
@@ -346,6 +352,9 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         "media_candidates": media_candidates,
         "tag_suggestion": tag_suggestion,
         "existing_channel_link": bool(links),
+        "copy_suggestion": copy,
+        "source_comparison": comparison,
+        "completion": completion,
     }
 
 
@@ -385,7 +394,10 @@ def cards(flow, ident):
                     "source_notice": "Revisar identidad antes de preparar esta ficha",
                 }
             )
-    return {"job": flow.detail(ident), "items": items}
+    config = get_settings()
+    return {"job": flow.detail(ident), "items": items, "copy_available": bool(
+        config.kiki_v2_ai_generation_enabled and config.kiki_ai_enabled and config.kiki_ai_api_key.strip()
+    )}
 
 
 def approve(flow, ident, choices):
@@ -424,12 +436,21 @@ def approve(flow, ident, choices):
                     "Cambió la ficha, su identidad o sus fuentes; revisá nuevamente"
                 )
             values = choice["fields"]
+            copy = before.get("copy_suggestion")
+            ai_fields = copy["fields"] if copy else {}
+            if choice.get("copy_id") is not None and (not copy or copy["id"] != choice["copy_id"] or copy["revision"] != choice.get("copy_revision")):
+                raise ValueError("La propuesta IA cambió; revisá la versión vigente")
             editable = {key for key in TEXT_LIMITS if key not in {"note", "proposed_gtin"} and before["current"].get(key)}
-            if set(values) - (set(before["changes"]) | editable):
+            if set(values) - (set(before["changes"]) | editable | (set(ai_fields) if choice.get("copy_id") else set())):
                 raise ValueError("Seleccioná campos propuestos o texto existente; agregar datos requiere respaldo")
             required = set()
+            ai_decisions = {}
             for key, value in values.items():
-                if key in before["changes"]:
+                if choice.get("copy_id") and key in ai_fields:
+                    Proposals.validate_edit(key, value, ai_fields[key])
+                    required.update(ai_fields[key]["evidence_ids"])
+                    ai_decisions[key] = {"decision": "ACCEPTED", "value": value}
+                elif key in before["changes"]:
                     Proposals.validate_edit(key, value, before["changes"][key])
                     required.update(before["changes"][key]["evidence_ids"])
                 else:
@@ -551,6 +572,11 @@ def approve(flow, ident, choices):
                 if not tags or before["existing_channel_link"] or tags != suggested_tags(merged):
                     raise ValueError("La sugerencia de tags cambió o el producto ya tiene destino; revisá la ficha antes de aprobar")
                 merged["tiendanube"] = {**merged.get("tiendanube", {}), "tags": tags}
+            if ai_decisions:
+                proposals = Proposals(atomic, flow.session)
+                proposals.review(eid, copy["id"], copy["revision"], ai_decisions)
+                record = proposals.get_record(eid, copy["id"])
+                proposals.mark_applied(record, {"version": before["workspace_version"]}, ai_decisions)
             saved = EcommApiProductWorkspace(atomic).save(
                 eid, merged, "DRAFT", before["workspace_version"], session=flow.session
             )
@@ -568,6 +594,7 @@ def approve(flow, ident, choices):
                 "multimedia_permissions_granted": False,
                 "secondary_reference_review": secondary if secondary and secondary["id"] in required else None,
                 "editorial_schema": before["editorial_schema"],
+                "copy_proposal_id": copy["id"] if ai_decisions else None,
             }
             # _update commits only after source review + facts + fiche succeeded.
             flow.service.queue._update(job, rows, "COMMERCIAL_CARD_HUMAN_APPROVED")

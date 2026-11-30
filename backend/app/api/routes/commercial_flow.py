@@ -100,6 +100,8 @@ class CardDecision(Strict):
     fields: dict = Field(max_length=18)
     category_ids: list[int] | None = Field(default=None, max_length=2)
     include_suggested_tags: bool = False
+    copy_id: int | None = Field(default=None, ge=1)
+    copy_revision: int | None = Field(default=None, ge=1)
     reason: str = Field(min_length=20, max_length=600)
 
 
@@ -112,6 +114,43 @@ class CardDecisions(Strict):
 def approve_cards(job_id: UUID, body: CardDecisions, db: Session = Depends(get_db), session=Depends(require_operator)):
     from app.services.commercial_cards import approve
     return execute(db, lambda: approve(CommercialFlow(db, session), str(job_id), [r.model_dump() for r in body.items]))
+
+
+class CopyChoice(Strict):
+    ecomm_id: VariantId
+    expected_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class CopyBatch(Strict):
+    items: list[CopyChoice] = Field(min_length=1, max_length=20)
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/copy")
+def improve_copy(job_id: UUID, body: CopyBatch, db: Session = Depends(get_db), session=Depends(require_operator)):
+    from app.services.commercial_enrichment_operations import generate_copy
+    return execute(db, lambda: generate_copy(CommercialFlow(db, session), str(job_id), [r.model_dump() for r in body.items]))
+
+
+@router.get("/{job_id}/resources/{ecomm_id}")
+def resources(job_id: UUID, ecomm_id: VariantId, db: Session = Depends(get_db), session=Depends(require_session)):
+    from app.services.commercial_enrichment_operations import media_context
+    return execute(db, lambda: media_context(CommercialFlow(db, session), str(job_id), ecomm_id))
+
+
+class AddResource(Strict):
+    expected_version: int = Field(ge=0)
+    document_id: str = Field(pattern=r"^local-[a-f0-9]{32}$")
+    document_version: int = Field(ge=1)
+    url: str = Field(min_length=1, max_length=1000)
+    kind: Literal["IMAGE", "VIDEO"]
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/resources/{ecomm_id}/add")
+def add_resource(job_id: UUID, ecomm_id: VariantId, body: AddResource, db: Session = Depends(get_db), session=Depends(require_operator)):
+    from app.services.commercial_enrichment_operations import add_media
+    return execute(db, lambda: add_media(CommercialFlow(db, session), str(job_id), ecomm_id, body.expected_version, body.url, body.kind, body.document_id, body.document_version))
 
 
 @router.post("/{job_id}/control/{action}")
@@ -381,6 +420,17 @@ class ResourceReview(Strict):
 class MediaReviews(Strict):
     items: list[ResourceReview] = Field(min_length=1, max_length=20)
     confirm: Literal[True]
+
+
+class ResourceDecision(ResourceReview):
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/resources/{ecomm_id}/rights")
+def review_resource_rights(job_id: UUID, ecomm_id: VariantId, body: ResourceDecision,
+                          db: Session = Depends(get_db), session=Depends(require_operator)):
+    from app.services.commercial_enrichment_operations import review_resource
+    return execute(db, lambda: review_resource(CommercialFlow(db, session), str(job_id), ecomm_id, body))
 
 
 @router.post("/{job_id}/media-review")

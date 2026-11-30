@@ -148,6 +148,10 @@ def create_sandbox_app(*, autonomous=False, connections=False, production_compat
                 if tn_test.exists() and tn_test.read_text().strip() == "offline-hidden-only":
                     from .tiendanube_submission_fixture import install
                     install(app, settings)
+                enrichment = Path("/runtime/enrichment-mode")
+                if enrichment.exists() and enrichment.read_text().strip() == "offline-evidence-ai":
+                    from .enrichment_fixtures import install
+                    install()
             try:
                 yield
             finally:
