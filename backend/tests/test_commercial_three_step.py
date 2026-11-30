@@ -264,3 +264,40 @@ def test_explicit_empty_categories_clear_only_local_selection(engine, factory):
         assert final["approved"]
         assert editor.get(IDENT)["fields"]["tiendanube"] == {"tags": "conservar"}
         assert "categories" not in final["send_fields"]
+
+
+def test_duplicate_api_presentation_is_not_a_second_title():
+    from app.services.commercial_cards import captured_facts, card_proposals
+
+    source = {"ecomm_id": "1", "product_name": "BARRA DE CHOCOLATE 80 % DR",
+              "variant_description": "BARRA DE CHOCOLATE 80 % DR"}
+    proposed, _ = card_proposals(captured_facts(source, []))
+    assert proposed["title"]["value"] == "Barra de chocolate 80 % dr"
+    assert proposed["description"]["value"] == "Barra de chocolate 80 % dr."
+    assert "presentation" not in proposed
+
+
+def test_secondary_ean_brand_needs_label_and_two_matching_domains():
+    from app.services.documental.commercial_secondary import secondary_brand
+
+    source = {"ecomm_id": "9439526", "product_name": "BARRA DE CHOCOLATE 80 % DR",
+              "variant_description": "BARRA DE CHOCOLATE 80 % DR", "barcode": "606110439800"}
+    refs = [
+        {"url": "https://shop.example.com/barra", "title": "CHOCOLATE 80% 50G DR CACAO - Shop",
+         "snippet": "SKU: 606110439800 Brand DR CACAO Apto Veganos"},
+        {"url": "https://store.example.org/producto", "title": "Chocolate DR Cacao 80% - Store",
+         "snippet": "Código 606110439800"},
+        {"url": "https://other.example.org/tableta", "title": "DR. CACAO TABLETA 80% - Other",
+         "snippet": "606110439800"},
+    ]
+    candidate = secondary_brand(source, refs)
+    assert candidate and candidate["value"] == "Dr Cacao"
+    assert candidate["origin"] == "SECONDARY_EAN_CANDIDATE"
+    assert len(candidate["references"]) == 3
+    assert secondary_brand(source, refs[:1]) is None
+    wrong = {**refs[1], "title": "Chocolate DR Cacao 100% - Store"}
+    assert secondary_brand(source, [refs[0], wrong]) is None
+    conflict = {**refs[1], "snippet": "606110439800 Marca OTRA MARCA"}
+    assert secondary_brand(source, [refs[0], conflict]) is None
+    same_domain = {**refs[1], "url": "https://shop.example.com/otro"}
+    assert secondary_brand(source, [refs[0], same_domain]) is None

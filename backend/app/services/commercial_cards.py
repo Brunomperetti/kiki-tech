@@ -20,6 +20,7 @@ from app.services.ecomm_api_product_workspace_service import (
 )
 from app.services.tiendanube_product_fields import option_snapshot
 from app.core.config import get_settings
+from app.services.documental.commercial_secondary import secondary_brand, search_references, tokens
 
 
 class PendingPreview(Research):
@@ -50,6 +51,8 @@ def captured_facts(source, documentary):
         ("manufacturer", "manufacturer"),
     ):
         value = source.get(key)
+        if field == "presentation" and tokens(value) == tokens(source.get("product_name")):
+            continue
         if field not in present and isinstance(value, str) and value.strip():
             result.append(
                 {
@@ -62,6 +65,51 @@ def captured_facts(source, documentary):
                 }
             )
     return result
+
+
+def card_proposals(facts):
+    """Keep documentary generator intact; improve only the visual card fallback."""
+    proposals, missing = Proposals.generate_fields(facts)
+    name = next((f for f in facts if f["field"] == "product_name"), None)
+    if not name:
+        return proposals, missing
+    presentation = next((f for f in facts if f["field"] == "presentation"), None)
+    if presentation and tokens(presentation["value"]) != tokens(name["value"]):
+        return proposals, missing
+    title = " ".join(name["value"].split())
+    if title.isupper():
+        title = title[:1] + title[1:].lower()
+    if not title:
+        return proposals, missing
+    if presentation:
+        # A repeated documented presentation is not a second title.
+        proposals.pop("presentation", None)
+    brand = next((f for f in facts if f["field"] == "brand"), None)
+    lead = title.rstrip(".") + "."
+    lines, ids = [lead], [name["id"]]
+    if brand and " ".join(tokens(brand["value"])) not in " ".join(tokens(title)):
+        lines.append("Marca: " + brand["value"].rstrip(".") + ".")
+        ids.append(brand["id"])
+    details = proposals.get("details")
+    if details:
+        lines.extend(details["value"].splitlines())
+        ids.extend(details["evidence_ids"])
+    for key, value, evidence_ids, clauses in (
+        ("title", title, [name["id"]], [title]),
+        ("short_title", title, [name["id"]], [title]),
+        ("seo_title", title, [name["id"]], [title]),
+        ("description", "\n".join(lines), ids, lines),
+        ("short_description", "\n".join(lines[:2]), ids[:2] if brand else [name["id"]], lines[:2]),
+        ("seo_description", "\n".join(lines[:2]), ids[:2] if brand else [name["id"]], lines[:2]),
+    ):
+        if len(value) <= min(TEXT_LIMITS[key], 70 if key == "seo_title" else 160 if key == "seo_description" else TEXT_LIMITS[key]):
+            # Only include cited clauses; documentary details carry all their IDs.
+            if key in {"short_description", "seo_description"}:
+                evidence_ids = ids
+            proposals[key] = {"value": value, "evidence_ids": list(dict.fromkeys(evidence_ids)), "clauses": clauses}
+        else:
+            proposals.pop(key, None)
+    return proposals, missing
 
 
 def card(flow, row, catalog=None, *, budget_checked=False):
@@ -88,7 +136,12 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         if f["state"] in {"PENDING", "APPROVED"} and not research.blockers(item, f)
     ]
     facts = captured_facts(source, eligible)
-    proposed, missing = Proposals.generate_fields(facts)
+    secondary = None
+    if not saved["fields"].get("brand") and not any(f["field"] == "brand" for f in facts):
+        secondary = secondary_brand(source, search_references(row))
+        if secondary:
+            facts.append(secondary)
+    proposed, missing = card_proposals(facts)
     # A name alone can support a partial title, never an inferred presentation.
     if "title" not in proposed and source.get("product_name"):
         value = source["product_name"]
@@ -164,6 +217,15 @@ def card(flow, row, catalog=None, *, budget_checked=False):
             url=doc.body["source"].get("reference_url"),
             source_pending=doc.body["source"].get("review_state") == "PENDING",
         )
+    if secondary:
+        for ref in secondary["references"]:
+            citations.append({
+                "id": secondary["id"] + ":" + digest(ref["url"]),
+                "field": "brand", "value": secondary["value"],
+                "quote": (ref["title"] + " · " + ref["snippet"])[:1000],
+                "location": "Referencia comercial por EAN; no es una ficha oficial verificada",
+                "url": ref["url"], "source_pending": True, "secondary": True,
+            })
     # Pin all existing facts/documents, not only the selected ones: a conflicting
     # or revoked source added during review must invalidate the human preview.
     pin = digest(
@@ -200,7 +262,8 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         "send_fields": send_fields,
         "pending_send": pending_send,
         "approved": bool(approval and approval.get("fingerprint") == pin),
-        "source_notice": "Datos de captura Ecomm-App y citas de esta variante. Aprobar incluye revisar las fuentes y datos mostrados; no acredita derechos multimedia.",
+        "source_notice": "Datos de Ecomm-App y citas de esta variante. Las referencias comerciales son candidatas, no hechos oficiales; revisalas al aprobar. No acredita derechos multimedia.",
+        "secondary": secondary,
     }
 
 
@@ -341,12 +404,26 @@ def approve(flow, ident, choices):
                 required
                 - {f["id"] for f in authorized}
                 - {f["id"] for f in captured_facts(sources(flow.db)[eid], [])}
+                - ({before["secondary"]["id"]} if before.get("secondary") else set())
             ):
                 raise ValueError(
                     "Un dato no conserva respaldo válido después de la revisión"
                 )
             merged = deepcopy(before["current"])
             merged.update(values)
+            secondary = before.get("secondary")
+            if secondary and secondary["id"] in required:
+                # Editorial acceptance only: retain source URLs as unverified
+                # references; never promote snippets to documentary facts.
+                existing = list(merged.get("sources", []))
+                for ref in secondary["references"]:
+                    if len(existing) >= 20:
+                        raise ValueError("La ficha no tiene espacio para conservar las referencias candidatas")
+                    if not any(s.get("url") == ref["url"] for s in existing):
+                        existing.append({"name": "Referencia comercial por EAN", "url": ref["url"],
+                                         "kind": "OTRO", "verified": False,
+                                         "note": ("Candidata revisada por el operador; no fabricante verificado. " + ref["title"])[:500]})
+                merged["sources"] = existing
             category_ids = choice.get("category_ids")
             # The historical editor supports multiple channel categories, not
             # necessarily one parent/child pair. Preserve an unchanged selection;
@@ -396,6 +473,7 @@ def approve(flow, ident, choices):
                 "category_ids": category_ids,
                 "reviewed_sources_and_quotes": True,
                 "multimedia_permissions_granted": False,
+                "secondary_reference_review": secondary if secondary and secondary["id"] in required else None,
             }
             # _update commits only after source review + facts + fiche succeeded.
             flow.service.queue._update(job, rows, "COMMERCIAL_CARD_HUMAN_APPROVED")
