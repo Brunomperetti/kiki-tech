@@ -277,7 +277,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         media_candidates = [
             {k: m.get(k) for k in ("kind", "url", "source_url", "authorization")}
             for m in candidates(research, item)
-            if m.get("origin") == "ARCHIVED_PRODUCT_JSONLD"
+            if m.get("origin") in {"ARCHIVED_PRODUCT_JSONLD", "ARCHIVED_PRODUCT_METADATA"}
         ][:8]
     research_links = reference_links(source, search_references(row), fields.get("brand")) if enhanced else []
     for fact in eligible:

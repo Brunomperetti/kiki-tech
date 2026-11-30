@@ -71,10 +71,12 @@ def extract(text, heading=None):
     ]
     title = heading or (visible[0] if len(visible) == 1 else None)
     products = []
+    product_roots = []
     for root in soup.find_all(attrs={"itemscope": True})[:100]:
         types = str(root.get("itemtype", "")).split()
         if not any(t.rstrip("/").endswith("/Product") for t in types) or hidden(root):
             continue
+        product_roots.append(root)
         product = {"@type": "Product"}
         for node in root.find_all(attrs={"itemprop": True}, limit=250):
             if hidden(node) or node.find_parent(attrs={"itemscope": True}) is not root:
@@ -92,13 +94,36 @@ def extract(text, heading=None):
                 elif value:
                     product[key] = value
         if product.get("name"):
-            products.append(product)
+            products.append((root, product))
     matches = [
-        p
-        for p in products
+        (root, p)
+        for root, p in products
         if not title or str(p["name"]).strip().casefold() == title.strip().casefold()
     ]
-    micro = matches[0] if len(matches) == 1 else None
+    selected_root, micro = matches[0] if len(matches) == 1 else (None, None)
+    # If explicit product scopes exist, never attribute a neighboring scope's
+    # visible text to the selected product. Without a unique selection, fail
+    # closed for unstructured claims instead of guessing from a page heading.
+    def product_scope(node):
+        for parent in [node, *list(node.parents)]:
+            if any(parent is candidate for candidate in product_roots):
+                return parent
+        return None
+
+    def scoped(node):
+        if hidden(node) or product_scope(node) is not selected_root:
+            return False
+        # Text of a wrapper can also contain a different nested product.
+        return not any(
+            candidate is not selected_root
+            and any(parent is node for parent in candidate.parents)
+            for candidate in product_roots
+        )
+
+    area = selected_root
+    if area is None and not product_roots and len(visible) == 1:
+        h1 = next(h for h in soup.find_all("h1") if not hidden(h))
+        area = h1.find_parent(["main", "article"]) or soup.body
     meta = {}
     for tag in soup.find_all("meta", limit=300):
         key = str(tag.get("property") or tag.get("name") or "").lower()
@@ -134,10 +159,10 @@ def extract(text, heading=None):
     # Generic visible product descriptions: scoped main/article and stable
     # semantic itemprop/product-description, never arbitrary site-wide prose.
     paragraphs = []
-    if title and len(visible) == 1:
-        for node in soup.find_all(["p", "li", "div"], limit=1000):
+    if title and area is not None:
+        for node in area.find_all(["p", "li", "div"], limit=1000):
             attrs = " ".join(node.get("class", [])) + " " + str(node.get("id", ""))
-            if hidden(node) or not re.search(
+            if not scoped(node) or not re.search(
                 r"(?:product[-_ ]?(?:description|details)|description[-_ ]?product)",
                 attrs,
                 re.I,
@@ -162,13 +187,12 @@ def extract(text, heading=None):
     from .product_measures import words
 
     if title and (len(visible) == 1 or micro):
-        area = soup.find("main") or soup.find("article") or soup.body
-        if area:
+        if area is not None:
             for row in area.find_all("tr", limit=150):
-                if hidden(row):
+                if not scoped(row):
                     continue
                 cells = row.find_all(["th", "td"], recursive=False)
-                if len(cells) != 2 or any(hidden(cell) for cell in cells):
+                if len(cells) != 2 or any(not scoped(cell) for cell in cells):
                     continue
                 label = labels.get(words(literal(cells[0])).strip(" :"))
                 value = literal(cells[1])
@@ -180,8 +204,8 @@ def extract(text, heading=None):
                 if (
                     label
                     and dd
-                    and not hidden(dt)
-                    and not hidden(dd)
+                    and scoped(dt)
+                    and scoped(dd)
                     and 0 < len(literal(dd)) <= 750
                 ):
                     attributes.append((label, literal(dd)))
@@ -192,8 +216,8 @@ def extract(text, heading=None):
                     label
                     and paragraph
                     and paragraph.name in {"p", "ul"}
-                    and not hidden(head)
-                    and not hidden(paragraph)
+                    and scoped(head)
+                    and scoped(paragraph)
                     and 0 < len(literal(paragraph)) <= 750
                 ):
                     attributes.append((label, literal(paragraph)))

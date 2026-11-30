@@ -7,7 +7,7 @@ from decimal import Decimal
 
 def words(value):
     return (
-        unicodedata.normalize("NFKD", str(value or ""))
+        unicodedata.normalize("NFKD", str(value or "").replace("×", "x"))
         .encode("ascii", "ignore")
         .decode()
         .casefold()
@@ -39,14 +39,18 @@ def dimensions(value):
     return result
 
 
-def sale_quantity(value):
+def sale_quantities(value):
     text = words(value)
     # Bag in Box is a container, never a multipack merely because of "box".
     found = re.findall(
-        r"\b(?:pack|combo|kit)\s*(?:de\s*)?x?\s*(\d+)\b|(?<![\w])([2-9]\d*)\s*[x×]\s*\d+\s*(?:g|kg|ml|l)\b",
+        r"\b(?:pack|combo|kit)\s*(?:de\s*)?x?\s*(\d+)\b|(?<![\w.,])(\d+)\s*x\s*\d+(?:[.,]\d+)?\s*(?:kilogramos?|kg|gramos?|grs?|g|mililitros?|ml|cc|litros?|lts?|l|sobres?|capsulas?|comprimidos?|tabletas?|unidades?)\b",
         text,
     )
-    values = {int(a or b) for a, b in found}
+    return {int(a or b) for a, b in found if int(a or b) > 1}
+
+
+def sale_quantity(value):
+    values = sale_quantities(value)
     return next(iter(values)) if len(values) == 1 else None
 
 
@@ -54,8 +58,8 @@ def relation(left, right):
     if words(left).strip() == words(right).strip():
         return "EQUIVALENT"
     a, b = dimensions(left), dimensions(right)
-    qa, qb = sale_quantity(left), sale_quantity(right)
-    if (qa or qb) and qa != qb:
+    qa, qb = sale_quantities(left), sale_quantities(right)
+    if len(qa) > 1 or len(qb) > 1 or qa != qb:
         return "CONFLICT"
     shared = set(a) & set(b)
     if any(a[k] != b[k] for k in shared):

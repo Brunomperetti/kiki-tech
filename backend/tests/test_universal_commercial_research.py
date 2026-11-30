@@ -111,6 +111,11 @@ def test_related_hidden_or_unsafe_descriptions_do_not_become_claims():
         ("100 sobres", "50 sobres", "CONFLICT"),
         ("250 g", "500 g", "CONFLICT"),
         ("pack x2 250 g", "250 g", "CONFLICT"),
+        ("12 x 250 g", "250 g", "CONFLICT"),
+        ("10 x 250 g", "250 g", "CONFLICT"),
+        ("2 × 250 g", "250 g", "CONFLICT"),
+        ("12 x 250 g", "12 × 250 g", "EQUIVALENT"),
+        ("2 x 250 g / 12 x 250 g", "250 g", "CONFLICT"),
     ],
 )
 def test_literal_presentation_dimensions_are_not_blind_string_conflicts(
@@ -798,3 +803,32 @@ def test_recorded_dynamic_source_can_be_authorized_and_revoked_without_fetch_or_
         assert revoked["policy"]["state"] == "REVOKED" and len(registry(db)[1]) == 1
         assert revoked["facts_approved"] == 0
     assert not http.requests and len(search.calls) == 1
+
+
+def test_dom_does_not_attach_neighbor_product_attributes_or_descriptions():
+    from document_reader.product_dom import extract
+    text = product_html().replace(
+        "</main>",
+        """<article itemscope itemtype="https://schema.org/Product">
+        <span itemprop="name">Otro producto</span>
+        <div class="product-description">Descripción de otro producto sin relación.</div>
+        <table><tr><th>Alérgenos</th><td>Maní</td></tr></table>
+        <dl><dt>Ingredientes</dt><dd>Ingredientes ajenos</dd></dl>
+        </article></main>""",
+    )
+    result = extract(text)
+    assert result["attributes"] == [("Ingredientes", "Semillas de ensayo")]
+    assert not any("otro producto" in v for v in result["descriptions"])
+    assert not any(f["field"] == "allergens" for f in read_html(text)["claims"])
+
+
+def test_dom_ignores_other_product_scopes_inside_selected_root():
+    from document_reader.product_dom import extract
+    text = product_html().replace(
+        "</article>",
+        """<article itemscope itemtype="https://schema.org/Product">
+        <span itemprop="name">Vecino</span>
+        <table><tr><th>Ingredientes</th><td>Ajeno</td></tr></table>
+        </article></article>""",
+    )
+    assert extract(text)["attributes"] == [("Ingredientes", "Semillas de ensayo")]
