@@ -337,6 +337,69 @@ class Stage4Commercial(unittest.TestCase):
                 states = list(pool.map(lambda _: approve_once(), range(2)))
             self.assertEqual(sorted(states), ["CONFLICT", "SAVED_DRAFT"])
 
+    def test_enrichment_ai_evidence_cache_editor_cas_and_shared_quota_pg18(self):
+        from unittest.mock import patch
+        from sqlalchemy.orm import Session
+        from app.services.commercial_flow import CommercialFlow
+        from app.services.commercial_cards import cards, approve
+        from app.services.commercial_enrichment_operations import generate_copy
+        from app.services.documental.catalog_automation import CatalogAutomation
+        from app.services.documental.evidence_ai import validate
+        from app.services.ecomm_api_product_workspace_service import EcommApiProductWorkspace
+        actor = SimpleNamespace(id=83)
+        calls = []
+        settings = self.settings.model_copy(update={"kiki_v2_ai_generation_enabled": True, "kiki_ai_enabled": True, "kiki_ai_api_key": "SYNTHETIC-NOT-A-CREDENTIAL"})
+        def offline(facts, model, key):
+            calls.append(facts)
+            fact = next(f for f in facts if f["field"] == "product_name")
+            return validate({"short_title": {"text": fact["value"], "evidence_ids": [fact["id"]]}}, facts), {"synthetic": True, "total_tokens": 0}
+        def make(db, session):
+            return CatalogAutomation(db, session, None, "fabricante-sintetico.invalid", network_enabled=False)
+        with patch("app.services.commercial_flow.automation", make), patch("app.services.documental.proposals.get_settings", lambda: settings), patch("app.services.documental.proposals.call_openai", offline):
+            with Session(self.engine) as db:
+                self.seed(db)
+                flow = CommercialFlow(db, actor)
+                job = flow.create(str(uuid4()), [self.ids[0]], background=False, simple=True)
+                flow.step(job["id"], job["revision"])
+                row = cards(flow, job["id"])["items"][0]
+                def decision(row, **extra):
+                    return {"ecomm_id": row["ecomm_id"], "expected_fingerprint": row["fingerprint"], "fields": {k: v["value"] for k,v in row["changes"].items()}, "reason": "Aprobación SINTÉTICA del test PostgreSQL de enriquecimiento.", **extra}
+                approval = approve(flow, job["id"], [decision(row)])
+                self.assertEqual(approval["items"][0]["state"], "SAVED_DRAFT", approval)
+                row = cards(flow, job["id"])["items"][0]
+                request = [{"ecomm_id": row["ecomm_id"], "expected_fingerprint": row["fingerprint"]}]
+                version = row["workspace_version"]
+                for _ in range(2):
+                    result = generate_copy(flow, job["id"], request)
+                    self.assertEqual(result["items"][0]["state"], "REVIEW_REQUIRED", result)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(EcommApiProductWorkspace(db).get(self.ids[0])["version"], version)
+            with Session(self.engine) as db:
+                flow = CommercialFlow(db, actor)
+                row = cards(flow, job["id"])["items"][0]
+                copy = row["copy_suggestion"]
+                self.assertIsNotNone(copy)
+                request = decision(row, fields={"short_title": copy["fields"]["short_title"]["value"]}, copy_id=copy["id"], copy_revision=copy["revision"])
+                self.assertEqual(approve(flow, job["id"], [request])["items"][0]["state"], "SAVED_DRAFT")
+                self.assertEqual(approve(flow, job["id"], [request])["items"][0]["state"], "CONFLICT")
+                self.assertEqual(EcommApiProductWorkspace(db).get(self.ids[0])["fields"]["short_title"], copy["fields"]["short_title"]["value"])
+
+    def test_enrichment_two_ai_requests_reserve_only_once_pg18(self):
+        from sqlalchemy.orm import Session
+        from app.services.ecomm_ai_editor_service import EcommAiEditor
+        barrier = Barrier(2)
+        def reserve():
+            with Session(self.engine) as db:
+                barrier.wait(timeout=10)
+                try:
+                    EcommAiEditor(db)._reserve(self.ids[0], prevent_uncertain_repeat=True)
+                    return "RESERVED"
+                except ValueError:
+                    return "BLOCKED"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            states = list(pool.map(lambda _: reserve(), range(2)))
+        self.assertEqual(sorted(states), ["BLOCKED", "RESERVED"])
+
     def test_unified_commercial_flow_twenty_variants_background_and_restart(self):
         from unittest.mock import patch
         from sqlalchemy.orm import Session

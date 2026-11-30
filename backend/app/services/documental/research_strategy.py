@@ -138,9 +138,15 @@ def score(identity, candidate):
                 points += weight
                 reasons.append("Coincidencia de " + key + " declarado")
                 break
-    if str(identity.get("presentation") or "").casefold() in text.casefold():
+    if identity.get("presentation") and str(identity["presentation"]).casefold() in text.casefold():
         points += 5
         reasons.append("Presentación mencionada")
+    from .commercial_enrichment import normalized_words
+    names = normalized_words(identity.get("name") or identity.get("product_name"))
+    matched = names & normalized_words(candidate.get("title"))
+    if names and matched:
+        points += min(20, 5 * len(matched))
+        reasons.append("Términos del producto coincidentes: " + ", ".join(sorted(matched)))
     return {
         "score": min(points, 100),
         "identity_signals": reasons,

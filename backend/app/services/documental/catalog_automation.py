@@ -434,11 +434,10 @@ class CatalogAutomation:
                 simple = row["automation"].get("commercial_flow", {}).get("simple")
                 identity = row.get("expected_identity_v2", {})
                 brand = secondary_brand(identity, credible) if simple else None
-                # Only a single-product explicit completion may spend an
-                # additional existing-budget request on a brand-specific query.
-                # Batch runs keep the original cheap candidate behavior.
+                # A brand-specific follow-up uses only the existing budget.
+                # _search_round reserves first queries for other batch rows.
                 if brand:
-                    if len(job.items) != 1 or row["automation"]["search_requests"] >= row["automation"]["search_limit"]:
+                    if row["automation"]["search_requests"] >= row["automation"]["search_limit"]:
                         raise
                     hint_title = brand["value"]
                 elif len(credible) != 1:
@@ -476,71 +475,80 @@ class CatalogAutomation:
 
     def _search_round(self, ident, ecomm_id, token, stage):
         self._before_network()
-        # Distinct global quota lock; never held during outbound HTTP. It is
-        # acquired before Control/job and released by the durable reservation.
-        if self.db.bind.dialect.name == "postgresql":
+        initial = self._job(ident)
+        initial_row = next(r for r in initial.items if r["ecomm_id"] == ecomm_id)
+        identity = deepcopy(initial_row["expected_identity_v2"])
+        identity.update(name=identity.get("product_name"), presentation=identity.get("variant_description"))
+        identity["search_stage"] = stage
+        identity["research_context"] = deepcopy(initial_row["automation"].get("internal_context", {}))
+        cached = getattr(self.searcher, "cached", lambda _: None)(identity)
+        self.db.rollback()
+        # A cache hit reserves no paid request. Paid reservations retain the
+        # same global mutex and durable batch/day ceilings as before.
+        if cached is None and self.db.bind.dialect.name == "postgresql":
             self.db.execute(text("SELECT pg_advisory_xact_lock(641532207117)"))
         job = self._job(ident, locked=True)
         rows = deepcopy(job.items)
         row = next(r for r in rows if r["ecomm_id"] == ecomm_id)
         if row["state"] != "RUNNING" or row["claim_token"] != token:
             raise ValueError("El proceso perdió la propiedad del paso.")
-        metadata = row["automation"]
-        if (
-            sum(r["automation"]["search_requests"] for r in rows)
-            >= metadata["search_limit"]
-        ):
-            raise PipelineError(
-                "SEARCH_BUDGET_EXHAUSTED",
-                "Se alcanzó el límite persistente de consultas del lote; requiere revisión.",
-            )
         check_identity(row, sources(self.db))
-        today = now().astimezone(timezone.utc).date().isoformat()
-        if self.db.bind.dialect.name == "postgresql":
-            used = self.db.scalar(
-                text(
-                    "SELECT COALESCE(SUM(COALESCE((entry->'automation'->'search_daily_counts'->>:day)::integer,0)),0) FROM kiki_source_intake_jobs CROSS JOIN LATERAL json_array_elements(items) entry"
-                ),
-                {"day": today},
-            )
+        if row["expected_identity_v2"] != initial_row["expected_identity_v2"] or row["automation"].get("internal_context", {}) != identity["research_context"]:
+            raise ValueError("Cambió el contexto de investigación antes de reutilizar resultados")
+        metadata = row["automation"]
+        if cached is None:
+            if stage != "EAN_EXACT":
+                first_queries = sum(r["ecomm_id"] != ecomm_id and r["state"] == "PENDING" and not r.get("url") and not r["automation"].get("search_requests") for r in rows)
+                if first_queries and sum(r["automation"]["search_requests"] for r in rows) + first_queries >= metadata["search_limit"]:
+                    raise PipelineError("NO_AUTHORIZED_SOURCE", "Se conservan las referencias; el presupuesto restante se reserva para investigar los otros productos del lote.")
+            if (
+                sum(r["automation"]["search_requests"] for r in rows)
+                >= metadata["search_limit"]
+            ):
+                raise PipelineError(
+                    "SEARCH_BUDGET_EXHAUSTED",
+                    "Se alcanzó el límite persistente de consultas del lote; requiere revisión.",
+                )
+            check_identity(row, sources(self.db))
+            today = now().astimezone(timezone.utc).date().isoformat()
+            if self.db.bind.dialect.name == "postgresql":
+                used = self.db.scalar(
+                    text(
+                        "SELECT COALESCE(SUM(COALESCE((entry->'automation'->'search_daily_counts'->>:day)::integer,0)),0) FROM kiki_source_intake_jobs CROSS JOIN LATERAL json_array_elements(items) entry"
+                    ),
+                    {"day": today},
+                )
+            else:
+                used = sum(
+                    (item.get("automation") or {})
+                    .get("search_daily_counts", {})
+                    .get(today, 0)
+                    for items in self.db.scalars(select(SourceIntakeJob.items))
+                    for item in items
+                )
+            if used >= self.daily_search_limit:
+                raise PipelineError(
+                    "GLOBAL_SEARCH_DAILY_BUDGET",
+                    "Se alcanzó el límite diario global de búsquedas; no se consultó el proveedor.",
+                )
+            counts = metadata.get("search_daily_counts") or {}
+            yesterday = (
+                now().astimezone(timezone.utc).date() - timedelta(days=1)
+            ).isoformat()
+            metadata["search_daily_counts"] = {
+                key: value for key, value in counts.items() if key in {today, yesterday}
+            }
+            metadata["search_daily_counts"][today] = counts.get(today, 0) + 1
+            metadata["search_requests"] += 1
+            metadata["phase"] = "SEARCHING"
         else:
-            used = sum(
-                (item.get("automation") or {})
-                .get("search_daily_counts", {})
-                .get(today, 0)
-                for items in self.db.scalars(select(SourceIntakeJob.items))
-                for item in items
-            )
-        if used >= self.daily_search_limit:
-            raise PipelineError(
-                "GLOBAL_SEARCH_DAILY_BUDGET",
-                "Se alcanzó el límite diario global de búsquedas; no se consultó el proveedor.",
-            )
-        counts = metadata.get("search_daily_counts") or {}
-        yesterday = (
-            now().astimezone(timezone.utc).date() - timedelta(days=1)
-        ).isoformat()
-        metadata["search_daily_counts"] = {
-            key: value for key, value in counts.items() if key in {today, yesterday}
-        }
-        metadata["search_daily_counts"][today] = counts.get(today, 0) + 1
-        metadata["search_requests"] += 1
-        metadata["phase"] = "SEARCHING"
-        self.queue._update(job, rows, "SEARCH_RESERVED")
-        identity = deepcopy(row["expected_identity_v2"])
-        identity.update(
-            name=identity.get("product_name"),
-            presentation=identity.get("variant_description"),
-        )
-        identity["search_stage"] = stage
-        identity["research_context"] = deepcopy(
-            row["automation"].get("internal_context", {})
-        )
+            metadata["cache_hits"] = metadata.get("cache_hits", 0) + 1
+        self.queue._update(job, rows, "SEARCH_RESERVED" if cached is None else "SEARCH_CACHE_REUSED_NO_COST")
         self._before_network()
         from .search_provider import SearchIdentityError
 
         try:
-            result = self.searcher.search(identity)
+            result = cached if cached is not None else self.searcher.search(identity)
         except SearchIdentityError as error:
             raise PipelineError("MISSING_SEARCH_IDENTITY", str(error)) from None
         except Exception:
@@ -618,11 +626,15 @@ class CatalogAutomation:
                 "SEARCH_RESPONSE_INVALID",
                 "Las referencias exceden el límite de metadatos.",
             )
-        if len(authorized) == 1:
-            row["url"] = authorized[0]["url"]
+        authorized.sort(key=lambda c: (-c.get("score", 0), c["url"]))
+        # Several independently matching pages may be investigated; selecting a
+        # retrieval candidate never verifies its official status or its claims.
+        strong = [c for c in authorized if c.get("score", 0) >= 60]
+        if len(authorized) == 1 or strong:
+            row["url"] = (strong or authorized)[0]["url"]
             row["automation"]["phase"] = "SOURCE_SELECTED_PENDING_REVIEW"
         self.queue._update(job, rows, "SEARCH_CANDIDATES_RECORDED")
-        if len(authorized) != 1:
+        if len(authorized) != 1 and not strong:
             raise PipelineError(
                 "AMBIGUOUS_SEARCH_RESULTS" if authorized else "NO_AUTHORIZED_SOURCE",
                 "Hay varias fuentes candidatas; requieren selección humana."

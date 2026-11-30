@@ -70,6 +70,8 @@ class CommercialFlow:
             self.service.queue._update(job, rows, "COMMERCIAL_FLOW_AUTHORIZED")
         if simple:
             self.alternative_sources(job.id)
+            from .commercial_enrichment_operations import collect_documents
+            collect_documents(self, job.id, ids)
         return self.detail(job.id)
 
     def alternative_sources(self, ident):
@@ -151,9 +153,14 @@ class CommercialFlow:
 
     def step(self, ident, revision):
         job = self.job(ident)
+        simple = job.items[0]["automation"]["commercial_flow"].get("simple")
+        next_id = next((r["ecomm_id"] for r in job.items if r["state"] == "PENDING"), None)
         if self.paused(job):
             raise ValueError("El lote está pausado; no se consultó ningún proveedor")
         result = self.service.step(ident, revision)
+        if simple and next_id:
+            from .commercial_enrichment_operations import collect_documents
+            collect_documents(self, ident, [next_id])
         if not self.paused(self.job(ident)):
             self.alternative_sources(ident)
         if any(

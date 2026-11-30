@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from ..core.config import get_settings
@@ -237,9 +237,20 @@ class EcommAiEditor:
             "enabled": bool(get_settings().kiki_ai_enabled and get_settings().kiki_ai_api_key),
         }
 
-    def _reserve(self, ecomm_id):
+    def _reserve(self, ecomm_id, *, prevent_uncertain_repeat=False):
         day = datetime.now(timezone.utc).date().isoformat()
         for slot in range(1, self.MAX_DAILY_ATTEMPTS + 1):
+            if prevent_uncertain_repeat:
+                if self.db.bind.dialect.name == "postgresql":
+                    key = int.from_bytes(hashlib.sha256(("evidence-ai:" + ecomm_id).encode()).digest()[:8], "big", signed=True)
+                    self.db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+                pending = self.db.scalar(select(KikiEcommAiDailySlot.id).where(
+                    KikiEcommAiDailySlot.day_utc == day,
+                    KikiEcommAiDailySlot.ecomm_id == ecomm_id,
+                    KikiEcommAiDailySlot.status.in_(["RESERVED", "OPENAI_NETWORK", "INVALID_FORMAT"]),
+                ).limit(1))
+                if pending is not None:
+                    raise ValueError("Existe una solicitud IA pendiente o con resultado incierto para esta variante. No se repitió el consumo.")
             reservation = KikiEcommAiDailySlot(
                 day_utc=day, slot=slot, ecomm_id=ecomm_id, status="RESERVED"
             )

@@ -10,7 +10,7 @@ class CachedSearch:
     def __init__(self, db, provider):
         self.db, self.provider = db, provider
 
-    def search(self, identity):
+    def cached(self, identity):
         eid = identity.get("ecomm_id")
         jobs = self.db.scalars(
             select(SourceIntakeJob)
@@ -75,4 +75,8 @@ class CachedSearch:
                         valid = False
                     if valid:
                         return {**deepcopy(result), "cache_reused_from_job": job.id}
-        return self.provider.search(identity)
+        return None
+
+    def search(self, identity):
+        cached = self.cached(identity)
+        return cached if cached is not None else self.provider.search(identity)

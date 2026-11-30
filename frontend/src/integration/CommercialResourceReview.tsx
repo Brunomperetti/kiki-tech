@@ -1,0 +1,396 @@
+import { useEffect, useState } from "react";
+import { request } from "./catalog-adapter";
+
+type Asset = {
+  url: string;
+  kind: "IMAGE" | "VIDEO";
+  alt: string;
+  source_url: string;
+  document_id?: string;
+  document_version?: number;
+  preview_allowed?: boolean;
+  state?: string;
+  blockers?: string[];
+};
+type Doc = {
+  id: string;
+  version: number;
+  title: string;
+  source_url: string;
+  identity_compatible: boolean;
+  sections: { location: string; text: string }[];
+};
+const states: Record<string, string> = {
+  NO_PERMISSION: "Permiso pendiente",
+  APPROVED_CURRENT: "Autorización vigente",
+  REJECTED: "Recurso rechazado",
+  REVOKED: "Permiso revocado",
+  STALE: "Revisar autorización vencida o modificada",
+};
+type Registry = {
+  workspace_version: number;
+  dossier_version: number;
+  candidates: Asset[];
+  entries: Asset[];
+  documents: Doc[];
+};
+export function CommercialResourceReview({
+  jobId,
+  id,
+  cardFingerprint,
+  csrf,
+  disabled,
+  onChanged,
+}: {
+  jobId: string;
+  id: string;
+  cardFingerprint: string;
+  csrf: string;
+  disabled: boolean;
+  onChanged: () => Promise<void>;
+}) {
+  const [data, setData] = useState<Registry>();
+  const [loadedFingerprint, setLoadedFingerprint] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const [asset, setAsset] = useState<Asset>(),
+    [document, setDocument] = useState("");
+  const [location, setLocation] = useState(""),
+    [quote, setQuote] = useState("");
+  const [licence, setLicence] = useState("OWNER_AUTHORIZATION"),
+    [reason, setReason] = useState("");
+  const [preview, setPreview] = useState<string>();
+  const [validUntil, setValidUntil] = useState("");
+  const root = `/api/ecomm-app/workspace/commercial-flow/${jobId}`;
+  async function api(path: string, body?: unknown) {
+    const r = await request(
+      path,
+      body === undefined
+        ? {}
+        : {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": csrf,
+            },
+            body: JSON.stringify(body),
+          },
+    );
+    const value = await r.json();
+    if (!r.ok)
+      throw new Error(
+        typeof value.detail === "string"
+          ? value.detail
+          : "No se completó la revisión del recurso",
+      );
+    return value;
+  }
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function load() {
+    setData(await api(`${root}/resources/${id}`));
+    setLoadedFingerprint(cardFingerprint);
+  }
+  // A parent save or evidence change invalidates the displayed CAS versions.
+  // Hide old controls until the current registry arrives; ignore late reads.
+  useEffect(() => {
+    if (!expanded || busy) return;
+    let active = true;
+    setError("");
+    setAsset(undefined);
+    setPreview(undefined);
+    setData(undefined);
+    setLoadedFingerprint("");
+    void api(`${root}/resources/${id}`).then((value: Registry) => {
+      if (active) {
+        setData(value);
+        setLoadedFingerprint(cardFingerprint);
+      }
+    }).catch((e: Error) => {
+      if (active) setError(e.message);
+    });
+    return () => { active = false; };
+    // api uses only root, id and csrf for this GET.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expanded, busy, cardFingerprint, reload, root, id, csrf]);
+  async function rights(decision: "APPROVED" | "REJECTED" | "REVOKED") {
+    const doc = data?.documents.find((d) => d.id === document);
+    if (
+      !asset ||
+      !data ||
+      !doc ||
+      !window.confirm(
+        `¿Confirmar ${decision === "APPROVED" ? "la autorización comercial documentada" : decision === "REVOKED" ? "la revocación del permiso" : "el rechazo"} de este recurso exacto?`,
+      )
+    )
+      return;
+    await api(`${root}/resources/${id}/rights`, {
+      ecomm_id: id,
+      expected_dossier_version: data.dossier_version,
+      expected_workspace_version: data.workspace_version,
+      document_id: doc.id,
+      document_version: doc.version,
+      media_url: asset.url,
+      media_kind: asset.kind,
+      source_url: doc.source_url,
+      location,
+      quote,
+      reason,
+      decision,
+      licence_basis: licence,
+      confirm: true,
+      valid_until: validUntil ? `${validUntil}T23:59:59Z` : null,
+    });
+    setAsset(undefined);
+    setPreview(undefined);
+    await load();
+    await onChanged();
+  }
+  return (
+    <details className="commercial-citations" data-testid={`resources-${id}`} onToggle={(e) => {
+      setExpanded(e.currentTarget.open);
+      if (!e.currentTarget.open) {
+        setLoadedFingerprint("");
+        setData(undefined);
+      }
+    }}>
+      <summary>
+        Imágenes y videos · revisar recursos y permisos
+      </summary>
+      {busy && <p role="status">Comprobando originales y permisos…</p>}
+      {error && <p role="alert">{error} <button disabled={busy || disabled} onClick={() => setReload((n) => n + 1)}>Actualizar recursos</button></p>}
+      {!busy && expanded && !error && (!data || loadedFingerprint !== cardFingerprint) && <p role="status">Actualizando versiones de la ficha…</p>}
+      {data && loadedFingerprint === cardFingerprint && (
+        <>
+          {!data.candidates.length && (
+            <p>
+              No hay recursos del producto exacto en los documentos disponibles.
+            </p>
+          )}
+          {[
+            ...data.candidates,
+            ...data.entries.filter(
+              (e) =>
+                !data.candidates.some(
+                  (c) => c.url === e.url && c.kind === e.kind,
+                ),
+            ),
+          ].map((c) => {
+            const saved = data.entries.find(
+              (e) => e.url === c.url && e.kind === c.kind,
+            );
+            return (
+              <section key={c.url} className="commercial-media">
+                <strong>{c.kind === "IMAGE" ? "Imagen" : "Video"}</strong>
+                <p style={{ overflowWrap: "anywhere" }}>{c.alt || c.url}</p>
+                <small>
+                  {c.source_url} ·{" "}
+                  {(saved?.state && states[saved.state]) ||
+                    "Candidato sin permiso"}
+                </small>
+                {!saved && c.document_id && (
+                  <button
+                    disabled={busy || disabled}
+                    onClick={() =>
+                      void run(async () => {
+                        await api(`${root}/resources/${id}/add`, {
+                          expected_version: data.workspace_version,
+                          url: c.url,
+                          kind: c.kind,
+                          document_id: c.document_id,
+                          document_version: c.document_version,
+                          confirm: true,
+                        });
+                        await load();
+                        await onChanged();
+                      })
+                    }
+                  >
+                    Incorporar candidato
+                  </button>
+                )}
+                {saved && (
+                  <button
+                    disabled={busy || disabled}
+                    onClick={() => {
+                      setAsset(saved);
+                      setDocument(saved.document_id || "");
+                      setLocation("");
+                      setQuote("");
+                      setValidUntil("");
+                    }}
+                  >
+                    Revisar autorización
+                  </button>
+                )}
+                <button
+                  disabled={!saved?.preview_allowed || busy || disabled}
+                  title={
+                    saved?.preview_allowed
+                      ? "Cargar recurso autorizado"
+                      : "Se necesita un permiso comercial vigente para cargar la foto o el video"
+                  }
+                  onClick={() => {
+                    if (saved?.preview_allowed) {
+                      window.open(c.url, "_blank", "noopener,noreferrer");
+                      setPreview(c.url);
+                    }
+                  }}
+                >
+                  Vista previa autorizada
+                </button>
+                {!saved?.preview_allowed && (
+                  <small>
+                    La URL pública no autoriza usar la imagen o el video.
+                  </small>
+                )}
+                {preview === c.url && saved?.preview_allowed && (
+                  <p role="status">
+                    Vista previa abierta en otra pestaña; consulta explícita
+                    desde tu navegador.
+                  </p>
+                )}
+              </section>
+            );
+          })}
+          {asset && (
+            <fieldset disabled={busy || disabled}>
+              <legend>Permiso del recurso seleccionado</legend>
+              <label>
+                Documento de autorización
+                <select
+                  value={document}
+                  onChange={(e) => {
+                    setDocument(e.target.value);
+                    setLocation("");
+                    setQuote("");
+                  }}
+                >
+                  <option value="">Seleccionar original</option>
+                  {data.documents
+                    .filter((d) => d.identity_compatible)
+                    .map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.title}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                Ubicación del permiso
+                <select
+                  value={location}
+                  onChange={(e) => {
+                    setLocation(e.target.value);
+                    setQuote(
+                      data.documents
+                        .find((d) => d.id === document)
+                        ?.sections.find((s) => s.location === e.target.value)
+                        ?.text || "",
+                    );
+                  }}
+                >
+                  <option value="">Seleccionar fragmento</option>
+                  {data.documents
+                    .find((d) => d.id === document)
+                    ?.sections.map((s) => (
+                      <option key={s.location} value={s.location}>
+                        {s.location}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                Cita literal de autorización
+                <textarea
+                  value={quote}
+                  onChange={(e) => setQuote(e.target.value)}
+                  maxLength={1500}
+                />
+              </label>
+              <label>
+                Base del permiso
+                <select
+                  value={licence}
+                  onChange={(e) => setLicence(e.target.value)}
+                >
+                  <option value="OWNER_AUTHORIZATION">
+                    Autorización del titular
+                  </option>
+                  <option value="DOCUMENTED_LICENSE">
+                    Licencia documentada
+                  </option>
+                </select>
+              </label>
+              <label>
+                Vencimiento documentado (si corresponde)
+                <input
+                  type="date"
+                  value={validUntil}
+                  onChange={(e) => setValidUntil(e.target.value)}
+                />
+              </label>
+              <label>
+                Alcance y motivo
+                <textarea
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  maxLength={600}
+                />
+              </label>
+              <button
+                disabled={
+                  !document ||
+                  !location ||
+                  quote.length < 30 ||
+                  reason.trim().length < 25
+                }
+                onClick={() => void run(() => rights("APPROVED"))}
+              >
+                Registrar autorización comercial
+              </button>
+              <button
+                disabled={
+                  !document ||
+                  reason.trim().length < 25 ||
+                  quote.length < 30 ||
+                  !location
+                }
+                onClick={() => void run(() => rights("REJECTED"))}
+              >
+                Rechazar recurso
+              </button>
+              {asset.state === "APPROVED_CURRENT" && (
+                <button
+                  disabled={
+                    !document ||
+                    reason.trim().length < 25 ||
+                    quote.length < 30 ||
+                    !location
+                  }
+                  onClick={() => void run(() => rights("REVOKED"))}
+                >
+                  Revocar permiso
+                </button>
+              )}
+              <button onClick={() => setAsset(undefined)}>
+                Cerrar revisión
+              </button>
+            </fieldset>
+          )}
+        </>
+      )}
+    </details>
+  );
+}

@@ -24,6 +24,8 @@ def install(application, settings):
     service.get_settings = lambda: cfg
     from app.services import commercial_flow
     from app.api.routes import commercial_flow as commercial_routes
+    from app.services import commercial_cards
+    commercial_cards.get_settings = lambda: cfg
     commercial_flow.get_settings = lambda: cfg
     commercial_routes.get_settings = lambda: cfg
     products = []

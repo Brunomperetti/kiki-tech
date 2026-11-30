@@ -661,6 +661,15 @@ def parse(name, mime, encoded, *, web_snapshot=False):
         if package:
             presentation, location, quote = package
             entries.append(("presentación", presentation, None, location, quote))
+        from .product_structured import declarations
+        headings = [value.split(":", 1)[1].strip() for key, value in sections.items()
+                    if key.startswith(("web/h1/", "web/structured-product/h2/")) and ":" in value]
+        if len(headings) == 1:
+            for label, value, location, quote in declarations(text, headings[0]):
+                sections[location] = quote
+                entries.append((label, value, None, location, quote))
+            if len(sections) > 1000 or sum(map(len, sections.values())) > MAX_TEXT:
+                raise ValueError("Demasiado texto estructurado en el documento")
         # Pages often publish composition in a description paragraph instead
         # of a labelled field. Keep only exact, brief, product-scoped fragments.
         # Never lift generic nutrition, health claims or nearby product cards.

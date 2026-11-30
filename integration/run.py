@@ -163,6 +163,7 @@ def main():
             "status",
         ],
     )
+    parser.add_argument("--enrichment", action="store_true", help="Con --stage4: enriquecimiento y permisos con IA simulada, sin consumo externo.")
     parser.add_argument("--stage4", action="store_true", help="Revisión comercial sintética de 20 variantes en PG18 aislado.")
     parser.add_argument("--presentation", action="store_true", help="Presentación: canales sintéticos y documentos pendientes de revisión.")
     parser.add_argument("--production-compat", action="store_true", help="Build productivo contra PostgreSQL descartable; sin proveedores ni datos reales.")
@@ -173,6 +174,8 @@ def main():
     parser.add_argument("--stage3", action="store_true", help="Etapa 3: pipeline con fabricante HTTP/DNS simulado y perfil /v2/ aislado (up/browser-test).")
     arguments = parser.parse_args()
     command = arguments.command
+    if arguments.enrichment and (not arguments.stage4 or command not in {"up", "browser-test"}):
+        parser.error("--enrichment requiere --stage4 y up/browser-test aislado.")
     if arguments.stage3 and (command not in {"up", "browser-test"} or any((arguments.production_compat, arguments.connections, arguments.presentation, arguments.autonomous, arguments.batches, arguments.channels, arguments.stage4))):
         parser.error("--stage3 requiere up/browser-test y un escenario independiente.")
     if arguments.stage4 and (command not in {"up", "browser-test"} or any((arguments.production_compat, arguments.connections, arguments.presentation, arguments.autonomous, arguments.batches, arguments.channels, arguments.stage3))):
@@ -214,6 +217,7 @@ def main():
         (directory / "production-compat-mode").write_text("isolated-only" if production_profile else "off")
         (directory / "stage3-mode").write_text("local-synthetic" if arguments.stage3 else "off")
         (directory / "stage4-mode").write_text("synthetic-commercial" if arguments.stage4 else "off")
+        (directory / "enrichment-mode").write_text("offline-evidence-ai" if arguments.enrichment else "off")
         (directory / "connections-mode").write_text("offline-fixtures" if arguments.connections else "off")
         (directory / "editorial-mode").write_text("backend" if command in {"up", "browser-test"} and not (arguments.stage3 or arguments.stage4) else "manual")
         (directory / "editorial-workers").write_text("1")
@@ -320,7 +324,7 @@ def main():
             elif command == "browser-test":
                 # Runs its own gateway and Playwright against the actual isolated backend.
                 subprocess.run(
-                    [sys.executable, str(ROOT / "integration/browser_tests.py"), *(["--stage3"] if arguments.stage3 else ["--stage4"] if arguments.stage4 else ["--production-compat"] if arguments.production_compat else ["--connections"] if arguments.connections else ["--presentation"] if arguments.presentation else ["--channels"] if arguments.channels else ["--batches"] if arguments.batches else ["--autonomous"] if arguments.autonomous else [])],
+                    [sys.executable, str(ROOT / "integration/browser_tests.py"), *(["--enrichment"] if arguments.enrichment else []), *(["--stage3"] if arguments.stage3 else ["--stage4"] if arguments.stage4 else ["--production-compat"] if arguments.production_compat else ["--connections"] if arguments.connections else ["--presentation"] if arguments.presentation else ["--channels"] if arguments.channels else ["--batches"] if arguments.batches else ["--autonomous"] if arguments.autonomous else [])],
                     check=True,
                     env=clean_environment(browser=True),
                 )
@@ -355,6 +359,7 @@ def main():
             (directory / "production-compat-mode").write_text("off")
             (directory / "stage3-mode").write_text("off")
             (directory / "stage4-mode").write_text("off")
+            (directory / "enrichment-mode").write_text("off")
     elif command == "down":
         compose("down", "--volumes")
     else:

@@ -48,13 +48,14 @@ def main():
             if result.returncode == 0 or "Configuración ambigua" not in result.stderr:
                 raise RuntimeError("El build no rechazó configuración ambigua.")
         subprocess.run(
-            ["npm", "run", "test:integration", *(["--", "stage3-pipeline.spec.ts"] if "--stage3" in sys.argv[1:] else ["--", "stage4-commercial.spec.ts", "integral-automation.spec.ts", "periodic-review.spec.ts", "channel-validation-safety.spec.ts"] if "--stage4" in sys.argv[1:] else ["--", "production-connected.spec.ts"] if "--production-compat" in sys.argv[1:] else ["--", "connections-connected.spec.ts"] if "--connections" in sys.argv[1:] else ["--", "presentation-connected.spec.ts", "functional-catalog.spec.ts"] if "--presentation" in sys.argv[1:] else ["--", "channels-connected.spec.ts"] if "--channels" in sys.argv[1:] else ["--", "batches-connected.spec.ts"] if "--batches" in sys.argv[1:] else ["--", "autonomous-connected.spec.ts"] if "--autonomous" in sys.argv[1:] else [])],
+            ["npm", "run", "test:integration", *(["--", "stage3-pipeline.spec.ts"] if "--stage3" in sys.argv[1:] else ["--", "commercial-enrichment.spec.ts"] if "--enrichment" in sys.argv[1:] else ["--", "stage4-commercial.spec.ts", "integral-automation.spec.ts", "periodic-review.spec.ts", "channel-validation-safety.spec.ts"] if "--stage4" in sys.argv[1:] else ["--", "production-connected.spec.ts"] if "--production-compat" in sys.argv[1:] else ["--", "connections-connected.spec.ts"] if "--connections" in sys.argv[1:] else ["--", "presentation-connected.spec.ts", "functional-catalog.spec.ts"] if "--presentation" in sys.argv[1:] else ["--", "channels-connected.spec.ts"] if "--channels" in sys.argv[1:] else ["--", "batches-connected.spec.ts"] if "--batches" in sys.argv[1:] else ["--", "autonomous-connected.spec.ts"] if "--autonomous" in sys.argv[1:] else [])],
             cwd=ROOT / "frontend",
             env={
                 **clean_environment(browser=True),
                 "NODE_EXTRA_CA_CERTS": str(directory / "tls-cert.pem"),
                 **({"KIKI_PRODUCTION_COMPAT": "isolated-only"} if any(flag in sys.argv[1:] for flag in ("--production-compat", "--stage3", "--stage4")) else {}),
                 **({"KIKI_STAGE3_SCENARIO": "local-synthetic"} if "--stage3" in sys.argv[1:] else {}),
+                **({"KIKI_ENRICHMENT_SCENARIO": "offline-evidence-ai"} if "--enrichment" in sys.argv[1:] else {}),
                 **({"KIKI_STAGE4_SCENARIO": "synthetic-commercial"} if "--stage4" in sys.argv[1:] else {}),
                 **({"KIKI_CONNECTION_SCENARIO": "offline-fixtures"} if "--connections" in sys.argv[1:] else {}),
                 **({"KIKI_PRESENTATION_SCENARIO": "local-synthetic"} if "--presentation" in sys.argv[1:] else {}),

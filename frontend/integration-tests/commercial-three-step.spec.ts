@@ -209,7 +209,11 @@ test("20 productos: completar y aprobar juntos sin procedimientos técnicos", as
   await firstCard.getByRole("button", { name: "Editar ficha", exact: true }).click();
   await secondCard.getByRole("button", { name: "Editar ficha", exact: true }).click();
   const secondDescription = secondCard.getByRole("textbox", { name: /^Descripción [0-9]+$/ });
-  const secondEdit = (await secondDescription.inputValue()).split("\n")[0];
+  const previousDescription = await secondDescription.inputValue();
+  // Viewport projects share the disposable editor; always change the input.
+  const secondEdit = previousDescription.includes("\n")
+    ? previousDescription.split("\n")[0]
+    : previousDescription + "\n";
   await secondDescription.fill(secondEdit);
   await firstCard.getByRole("button", { name: "Aprobar cambios", exact: true }).click();
   await expect(firstCard.getByRole("button", { name: "Aprobada y guardada", exact: true })).toBeVisible();
