@@ -413,3 +413,28 @@ def test_followup_research_preserves_exact_ean_snippet_for_same_url():
     followup = {**exact, "snippet": "Chocolate", "identity_signals": []}
     row = {"automation": {"search": {"queried_at": timestamp, "results": [followup]}, "search_history": [{"queried_at": timestamp, "results": [exact]}]}}
     assert search_references(row) == [exact]
+
+
+def test_specific_product_type_beats_generic_format_category():
+    from app.services.documental.commercial_enrichment import suggest_categories, suggested_tags
+    options = [
+        {"id": 10, "name": "Alimentos y Bebidas", "parent": None},
+        {"id": 20, "name": "Dulces y Chocolates", "parent": 10},
+        {"id": 30, "name": "Cereales y Barras", "parent": 10},
+    ]
+    assert [r["id"] for r in suggest_categories("BARRA DE CHOCOLATE 80 % DR", options)] == [10, 20]
+    assert suggested_tags({"title": "Barra de chocolate 80 % · Dr Cacao", "brand": "Dr Cacao"}) == "barra de chocolate 80 %, dr cacao"
+
+
+def test_tags_opt_in_saved_on_new_product_only(engine, factory):
+    with Session(engine) as db:
+        flow = CommercialFlow(db, USER)
+        job = flow.create(str(uuid4()), [IDENT], background=False, simple=True)
+        flow.step(job["id"], job["revision"])
+        row = cards(flow, job["id"])["items"][0]
+        assert row["tag_suggestion"] and not row["existing_channel_link"]
+        result = approve(flow, job["id"], [decision(row, include_suggested_tags=True)])
+        assert result["items"][0]["state"] == "SAVED_DRAFT", result
+        saved = EcommApiProductWorkspace(db).get(IDENT)
+        assert saved["fields"]["tiendanube"]["tags"] == row["tag_suggestion"]
+        assert cards(flow, job["id"])["items"][0]["approved"]

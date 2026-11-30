@@ -21,7 +21,7 @@ from app.services.ecomm_api_product_workspace_service import (
 from app.services.tiendanube_product_fields import option_snapshot
 from app.core.config import get_settings
 from app.services.documental.commercial_secondary import secondary_brand, search_references, tokens
-from app.services.documental.commercial_enrichment import commercial_title, usage_clause, suggest_categories, reference_links, explicit_presentation
+from app.services.documental.commercial_enrichment import commercial_title, usage_clause, suggest_categories, reference_links, explicit_presentation, suggested_tags
 
 
 class PendingPreview(Research):
@@ -295,6 +295,11 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     approval = (row.get("automation", {}).get("commercial_flow") or {}).get(
         "card_approval"
     )
+    from app.services.tiendanube_product_fields import linked_products
+    links = linked_products(flow.db, str(get_settings().tiendanube_store_id), eid)
+    tag_suggestion = ""
+    if not links and not fields.get("tiendanube", {}).get("tags"):
+        tag_suggestion = suggested_tags(fields)
     return {
         "ecomm_id": eid,
         "identity": saved["source"],
@@ -320,6 +325,8 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         "category_editorial_suggestion": suggested_editorially,
         "research_links": research_links,
         "media_candidates": media_candidates,
+        "tag_suggestion": tag_suggestion,
+        "existing_channel_link": bool(links),
     }
 
 
@@ -514,6 +521,20 @@ def approve(flow, ident, choices):
                     **merged.get("tiendanube", {}),
                     "categories": ",".join(str(i) for i in category_ids),
                 }
+            # A human-selected real category can also classify the internal
+            # draft. Never overwrite existing internal taxonomy.
+            if category_ids and not unchanged_categories:
+                if not merged.get("category") and selected_categories[0].get("name") and len(selected_categories[0]["name"]) <= TEXT_LIMITS["category"]:
+                    merged["category"] = selected_categories[0]["name"]
+                if len(selected_categories) == 2 and not merged.get("subcategory") and len(selected_categories[1]["name"]) <= TEXT_LIMITS["subcategory"]:
+                    merged["subcategory"] = selected_categories[1]["name"]
+            if choice.get("include_suggested_tags") is True:
+                tags = before.get("tag_suggestion")
+                # Never replace tags in a linked product or save words from
+                # rejected/edited identity fields that were not approved.
+                if not tags or before["existing_channel_link"] or tags != suggested_tags(merged):
+                    raise ValueError("La sugerencia de tags cambió o el producto ya tiene destino; revisá la ficha antes de aprobar")
+                merged["tiendanube"] = {**merged.get("tiendanube", {}), "tags": tags}
             saved = EcommApiProductWorkspace(atomic).save(
                 eid, merged, "DRAFT", before["workspace_version"], session=flow.session
             )

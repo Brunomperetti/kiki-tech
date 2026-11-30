@@ -20,13 +20,15 @@ type Card = {
   fingerprint: string;
   approved: boolean;
   workspace_version: number;
-  identity: { product_name: string; variant_description: string; sku: string };
+  identity: { product_name: string; variant_description: string; sku: string; stock_at_capture?: number | null; captured_at?: string };
   fields: EcommEditableFields;
   current: EcommEditableFields;
   changes: Record<string, { value: unknown }>;
   missing_fields: string[];
   category_options: { id: number; name: string; parent: number | null }[];
   category_suggestion_ids: number[];
+  tag_suggestion?: string;
+  existing_channel_link?: boolean;
   category_editorial_suggestion?: boolean;
   research_links?: { url: string; title: string; kind: string }[];
   media_candidates?: { url: string; kind: string; authorization: string }[];
@@ -341,8 +343,9 @@ export function CommercialThreeStep({
           (!r.approved && !r.current.tiendanube?.categories)
             ? categories[r.ecomm_id] || []
             : undefined,
+        include_suggested_tags: !!r.tag_suggestion && !r.approved && !r.existing_channel_link && !edits[r.ecomm_id],
         reason:
-          "Revisé la ficha visual, la identidad, las fuentes y las citas mostradas; apruebo únicamente estos datos para el borrador comercial.",
+          "Revisé la ficha visual, la identidad, las fuentes, las citas y los tags sugeridos para un producto nuevo; apruebo únicamente estos datos para el borrador comercial.",
       })),
     });
     const failures = result.items.filter(
@@ -695,6 +698,12 @@ export function CommercialThreeStep({
                   </select>
                 </label>
               </div>
+              {!!row.tag_suggestion && !row.approved && !row.existing_channel_link && (
+                <p><b>Tags sugeridos:</b> {row.tag_suggestion}. {edits[row.ecomm_id] ? "No se guardarán automáticamente si editaste texto; revisá los tags en la ficha avanzada." : "Se guardarán al aprobar esta ficha nueva."}</p>
+              )}
+              {row.current.tiendanube?.tags && (
+                <p><b>Tags guardados:</b> {row.current.tiendanube.tags}</p>
+              )}
               {row.category_editorial_suggestion && !row.current.tiendanube?.categories && (
                 <p>Clasificación sugerida según el producto y las categorías reales. Confirmala al aprobar.</p>
               )}
@@ -866,7 +875,11 @@ export function CommercialThreeStep({
                     ? "Crear producto oculto"
                     : `Actualizar producto ${r.target_product_id}`}
                 </p>
-                <p>Se conservan precios, stock y campos no seleccionados.</p>
+                {r.operation === "CREATE_HIDDEN" ? (
+                  <p>Ficha nueva oculta: este envío no asigna precio ni inventario de venta. Stock Ecomm-App en última captura: {cards.find((c) => c.ecomm_id === r.ecomm_id)?.identity.stock_at_capture ?? "no disponible"}. Tiendanube puede dejar precio cero e inventario infinito; configurá ambos con autorización antes de publicar.</p>
+                ) : (
+                  <p>Se conservan precios, stock y campos no seleccionados.</p>
+                )}
                 {!!r.field_plan?.missing_optional?.length && (
                   <small>
                     Pendiente: {r.field_plan.missing_optional.join(", ")}
