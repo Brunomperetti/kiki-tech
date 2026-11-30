@@ -65,7 +65,8 @@ def _reference_candidate(documents, url):
     return None
 
 
-def _reject_repeated(documents, url, *, today):
+def _reject_repeated(documents, url, *, today, max_sources=1):
+    acquired_today=0
     for item in documents:
         source = item.body.get("source") or {}
         if source.get("reference_url") == url and not is_url_reference(item):
@@ -87,9 +88,9 @@ def _reject_repeated(documents, url, *, today):
                     "Historial de consultas inconsistente; consulta bloqueada."
                 ) from None
             if accessed_date == today:
-                raise ValueError(
-                    "La variante ya tiene una descarga automatizada de hoy."
-                )
+                acquired_today+=1
+    if acquired_today>=max_sources:
+        raise ValueError("La variante ya tiene una descarga automatizada de hoy." if max_sources==1 else "La variante alcanzó el límite de tres originales automatizados de hoy.")
 
 
 
@@ -149,6 +150,8 @@ def import_explicit_url(
     expected_refresh_receipt=None,
     refresh_request_key=None,
     conversion_request_key=None,
+    source_access_pin=None,
+    max_automated_sources=1,
 ):
     """Get one exact human-reviewed URL, archive only PENDING source.
 
@@ -156,10 +159,17 @@ def import_explicit_url(
     holding the shared documentary mutex while the remote server responds.
     All identity and dossier-version checks are repeated after the GET.
     """
+    if max_automated_sources not in (1,3) or (max_automated_sources!=1 and selection_mode!="AUTOMATED_SEARCH_CANDIDATE"):
+        raise ValueError("Límite de originales no autorizado para esta operación")
     if selection_mode not in {"ONE_EXACT_OPERATOR_REVIEWED_URL", "AUTOMATED_SEARCH_CANDIDATE"}:
         raise ValueError("Procedencia de selección no admitida.")
     if type(refresh_existing) is not bool or (refresh_existing and selection_mode != "AUTOMATED_SEARCH_CANDIDATE"):
         raise ValueError("La actualización de originales solo admite el circuito integral autorizado.")
+    original_hosts = configured_hosts
+    if source_access_pin is not None:
+        from .source_access import recheck, effective_hosts
+        recheck(db,reference_url,original_hosts,source_access_pin)
+        configured_hosts = ",".join(sorted(effective_hosts(db,original_hosts)))
     allowed = allowed_hosts(configured_hosts)
     host, _ = target(reference_url, allowed)
     if not isinstance(ecomm_id, str) or not ecomm_id.isdecimal():
@@ -191,10 +201,13 @@ def import_explicit_url(
         }:
             raise ValueError("El original ya no coincide con la versión fijada en el lote; no se descargó.")
     else:
-        _reject_repeated(documents, reference_url, today=today)
+        _reject_repeated(documents, reference_url, today=today,max_sources=max_automated_sources)
     # None of these reads may hold locks while making a network call.
     db.rollback()
 
+    if downloader is fetch_html and selection_mode == "AUTOMATED_SEARCH_CANDIDATE":
+        from .source_fetch import fetch_public_document
+        downloader=fetch_public_document
     original, trace = downloader(
         reference_url, configured_hosts, max_bytes=MAX_SOURCE_BYTES
     )
@@ -210,12 +223,16 @@ def import_explicit_url(
         or trace.get("sha256") != sha256(original).hexdigest()
     ):
         raise ValueError("La descarga no acreditó todos los controles HTTPS y robots.")
+    mime=trace.get("content_type","text/html").split(";",1)[0].lower()
+    if mime not in {"text/html","application/pdf","application/json"}: raise ValueError("Tipo documental no autorizado")
+    suffix={"text/html":"html","application/pdf":"pdf","application/json":"json"}[mime]
     imported = Incorporate(
         kind="FILE",
-        web_snapshot=True,
+        web_snapshot=mime=="text/html",
+        product_selector=({"ean":str(row.get("gtin") or row.get("barcode") or ""),"name":str(row.get("product_name") or ""),"presentation":str(row.get("variant_description") or ""),"brand":str(row.get("brand") or "")} if mime!="text/html" else None),
         expected_version=expected_version,
-        filename="fabricante-" + trace["sha256"][:16] + ".html",
-        content_type="text/html",
+        filename="fuente-" + trace["sha256"][:16] + "."+suffix,
+        content_type=mime,
         content_base64=base64.b64encode(original).decode("ascii"),
         provenance_note=provenance_note.strip(),
         reference_url=reference_url,
@@ -225,6 +242,9 @@ def import_explicit_url(
     )
     parsed = parser(imported)
 
+    if source_access_pin is not None:
+        db.expire_all()
+        recheck(db,reference_url,original_hosts,source_access_pin)
     # The API capture can change between selecting and obtaining the page.
     # Never silently attach it to an edited/renumbered Ecomm variant.
     db.expire_all()
@@ -238,6 +258,8 @@ def import_explicit_url(
         )
     service = LocalDocuments(db, session)
     case = service.research.dossier(ecomm_id)
+    if source_access_pin is not None:
+        recheck(db,reference_url,original_hosts,source_access_pin)
     service.research.expect(case, expected_version)
     existing_documents = service.research.documents(ecomm_id)
     if refresh_existing:
@@ -267,7 +289,7 @@ def import_explicit_url(
         _reject_duplicate_original([doc for doc in existing_documents if doc.id != existing.id], trace["sha256"])
         imported = imported.model_copy(update={"document_id": existing.id, "expected_document_version": existing.version})
     else:
-        _reject_repeated(existing_documents, reference_url, today=today)
+        _reject_repeated(existing_documents, reference_url, today=today,max_sources=max_automated_sources)
         _reject_duplicate_original(existing_documents, trace["sha256"])
         current_reference = _reference_candidate(existing_documents, reference_url)
         current_pin = (current_reference.id, current_reference.version, current_reference.digest) if current_reference else None

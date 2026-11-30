@@ -94,6 +94,7 @@ class Handler(socketserver.StreamRequestHandler):
                 result = {"ok": True, "result": parse(
                     body["filename"], body["content_type"], body["content_base64"],
                     web_snapshot=body.get("web_snapshot", False),
+                    product_selector=body.get("product_selector"),
                 )}
         except Exception:
             # Parser exceptions can contain document text; never log/echo untrusted contents.

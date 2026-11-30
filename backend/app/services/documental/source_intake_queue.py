@@ -22,7 +22,7 @@ from app.services.editorial_batches.context import sources
 from .manufacturer_batch_intake import _identity, _eligible_unit, capture_selected, preflight
 from .explicit_url_intake import import_explicit_url, _existing_documents, _reject_repeated, _reference_candidate, verified_refresh_result, recover_refresh_result
 from .source_intake_pipeline import (
-    PIPELINE_SCHEMA, PipelineError, identity_pin, check_identity, document_for_item,
+    PIPELINE_SCHEMA, PipelineError, identity_pin, check_research_identity, document_for_item,
     receipt_for_document, extract_candidates, safe_failure, repin_reviewed_metadata,
 )
 from .sitemap_discovery import preview_candidates
@@ -168,7 +168,9 @@ class SourceIntakeQueue:
         self.db = db
         self.actor = f"sesión {session.id}"
         self.session = session
-        self.hosts = allowed_hosts(configured_hosts)
+        self.base_hosts = configured_hosts
+        from .source_access import effective_hosts
+        self.hosts = effective_hosts(db, configured_hosts)
 
     def _get(self, ident, *, locked=False):
         statement = select(SourceIntakeJob).where(SourceIntakeJob.id == ident)
@@ -426,7 +428,7 @@ class SourceIntakeQueue:
             if row["state"] != "RUNNING" or not _claim_expired(row, instant):
                 continue
             try:
-                check_identity(row, sources(self.db))
+                check_research_identity(row, sources(self.db))
                 if (row.get("source_mode") == "AUTOMATED_SEARCH" and (row.get("automation") or {}).get("refresh_receipt")
                         and not (row.get("processing") or {}).get("refresh_verified")):
                     document_id, receipt = recover_refresh_result(self.db, row)
@@ -502,7 +504,7 @@ class SourceIntakeQueue:
         if active:
             raise ValueError("Ya existe un paso documental activo; recuperá o esperá su resultado antes de iniciar otro lote.")
         try:
-            check_identity(selected, sources(self.db))
+            check_research_identity(selected, sources(self.db))
             if selected["attempts"] >= MAX_ATTEMPTS:
                 raise PipelineError("ATTEMPT_LIMIT", "La fuente agotó los tres intentos permitidos; requiere revisión.")
         except PipelineError as failure:
@@ -525,7 +527,7 @@ class SourceIntakeQueue:
                     raise PipelineError("DISCOVERY_REQUIRED", "El lote requiere el orquestador de búsqueda autorizado.")
                 selected = source_resolver(ident, selected["ecomm_id"], token)
                 # Resolver persists the exact URL while retaining this lease.
-                check_identity(selected, sources(self.db))
+                check_research_identity(selected, sources(self.db))
             archived = None if refresh_requested else document_for_item(self.db, selected)
             if archived:
                 self._finish(ident, selected["ecomm_id"], token, archived.id, None)
@@ -533,7 +535,7 @@ class SourceIntakeQueue:
             reference_conversion = False
             if not refresh_requested:
                 documents = _existing_documents(self.db, selected["ecomm_id"])
-                _reject_repeated(documents, selected["url"], today=now().date())
+                _reject_repeated(documents, selected["url"], today=now().date(),max_sources=3 if selected.get("automation",{}).get("research_candidates_only") else 1)
                 reference_conversion = _reference_candidate(documents, selected["url"]) is not None
             # Persist reservation before invoking the existing guarded importer.
             self._reserve_download(ident, selected["ecomm_id"], token)
@@ -543,13 +545,18 @@ class SourceIntakeQueue:
                         Dossier.ecomm_id == selected["ecomm_id"]
                     )
                 )
+                from .source_access import permit
+                from urllib.parse import urlsplit
+                access = {"source_access_pin":permit(self.db,selected["url"],self.base_hosts)} if urlsplit(selected["url"]).hostname not in allowed_hosts(self.base_hosts) else {}
                 result = explicit_importer(
                     self.db, self.session,
                     ecomm_id=selected["ecomm_id"],
                     expected_version=expected if expected is not None else 0,
                     reference_url=selected["url"],
                     provenance_note=selected["provenance_note"],
-                    configured_hosts=",".join(sorted(self.hosts)),
+                    configured_hosts=self.base_hosts,
+                    **access,
+                    **({"max_automated_sources":3} if selected.get("automation",{}).get("research_candidates_only") else {}),
                     **({"selection_mode": "AUTOMATED_SEARCH_CANDIDATE"} if selected.get("source_mode") == "AUTOMATED_SEARCH" else {}),
                     **({"conversion_request_key": token} if reference_conversion else {}),
                     **({"refresh_existing": True, "expected_refresh_receipt": selected["automation"]["refresh_receipt"],
@@ -712,7 +719,7 @@ class SourceIntakeQueue:
         if not match or match["state"] != "BLOCKED" or match["attempts"] >= MAX_ATTEMPTS:
             raise ValueError("Esta variante no admite reintento automático.")
         try:
-            check_identity(match, sources(self.db))
+            check_research_identity(match, sources(self.db))
         except PipelineError:
             raise ValueError("Identidad Ecomm cambió; iniciá una investigación nueva.") from None
         if not (match.get("processing") or {}).get("retryable", False):

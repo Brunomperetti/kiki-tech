@@ -23,7 +23,7 @@ def suggest_categories(name, categories):
     generic = {"barra", "barrita", "caja", "tableta", "paquete", "bolsa", "frasco", "botella", "envase", "unidad"}
     for c in categories:
         parent = by_id.get(c.get("parent"))
-        if not parent or parent.get("parent"):
+        if not parent or parent.get("parent") or normalized_words(parent["name"]) & {"marca", "brand", "fabricante"}:
             continue
         words = normalized_words(c["name"])
         matching = signal & words

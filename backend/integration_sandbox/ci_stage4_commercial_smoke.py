@@ -285,6 +285,37 @@ def seed_document(db, actor, ident):
 
 
 class Stage4Commercial(unittest.TestCase):
+    def test_universal_source_policy_pg18_concurrent_cas_revocation_and_recovery(self):
+        from sqlalchemy.orm import Session
+        from app.services.documental.source_access import decide, permit, recheck, registry
+        actor=SimpleNamespace(id=83)
+        args=dict(host="public-synthetic.invalid",terms_url="https://public-synthetic.invalid/terms/",
+                  reason="SYNTHETIC access review for PostgreSQL concurrency only; no real authorization.",path_prefixes=["/products/"])
+        with Session(self.engine) as db:
+            decide(db,actor,**args,expected_version=0,decision="APPROVED")
+            pin=permit(db,"https://public-synthetic.invalid/products/test/","")
+        barrier=Barrier(2)
+        def compete():
+            with Session(self.engine) as db:
+                barrier.wait(timeout=5)
+                try:
+                    decide(db,actor,**args,expected_version=1,decision="REVOKED")
+                    return "saved"
+                except ValueError:
+                    db.rollback()
+                    return "conflict"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes=list(pool.map(lambda _:compete(),range(2)))
+        self.assertCountEqual(outcomes,["saved","conflict"])
+        with Session(self.engine) as db:
+            policy=registry(db)[1][0]
+            self.assertEqual(policy["version"],2)
+            self.assertEqual(len(policy["history"]),2)
+            self.assertFalse(policy["official_source_verified"] or policy["media_rights_granted"])
+            with self.assertRaises(ValueError):
+                recheck(db,"https://public-synthetic.invalid/products/test/","",pin)
+            self.no_editor_writes(db)
+
     def test_three_step_partial_twenty_cards_preserve_exceptions_and_editor_pg18(self):
         from unittest.mock import patch
         from sqlalchemy.orm import Session

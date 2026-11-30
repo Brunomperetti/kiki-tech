@@ -87,6 +87,7 @@ def _source_page(raw: object, expected_page: int, baseline: dict | None) -> dict
                 "is_combo": variant.get("is_combo")
                 if isinstance(variant.get("is_combo"), bool) else None,
                 "total_stock": variant.get("total_stock"),
+                **{key:variant[key] for key in ("brand","manufacturer") if isinstance(variant.get(key),str) and 0<len(variant[key].strip())<=180},
                 "barcode": variant.get("barcode"),
                 "gtin": variant.get("gtin"),
                 "warehouses": [
@@ -99,6 +100,7 @@ def _source_page(raw: object, expected_page: int, baseline: dict | None) -> dict
                 ] if isinstance(warehouses, list) else None,
             })
         items.append({
+            **{key:parent[key] for key in ("brand","manufacturer") if isinstance(parent.get(key),str) and 0<len(parent[key].strip())<=180},
             "code": parent.get("code"),
             "description": parent.get("description"),
             "is_combo": parent.get("is_combo")

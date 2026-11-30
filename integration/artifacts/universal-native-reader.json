@@ -1,0 +1,137 @@
+{
+  "isolated_native_reader_available": true,
+  "results": [
+    {
+      "selector": {
+        "ean": "7790490998064",
+        "name": "Hileret Forte 100 sobres",
+        "brand": "Hileret",
+        "presentation": "100 sobres"
+      },
+      "identity": {
+        "name": "Hileret Clásico",
+        "ean": "7790490998064",
+        "presentation": "100 sobres",
+        "brand": "Hileret",
+        "manufacturer": null,
+        "is_combo": null
+      },
+      "parse_status": "TEXT_EXTRACTED",
+      "extraction_scope": "Pinned Hileret original: product table on page 1 only; pending human review",
+      "claims": [
+        {
+          "field": "product_name",
+          "value": "Hileret Clásico",
+          "unit": null,
+          "quote": "Hileret Clásico 8 x 100 sobres",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y449.12",
+          "presentation": "100 sobres",
+          "commercial_field": "attributes"
+        },
+        {
+          "field": "presentation",
+          "value": "100 sobres",
+          "unit": null,
+          "quote": "Hileret Clásico 8 x 100 sobres",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y449.12",
+          "presentation": "100 sobres",
+          "commercial_field": "presentation"
+        },
+        {
+          "field": "logistic_units",
+          "value": "8",
+          "unit": null,
+          "quote": "Hileret Clásico 8 x 100 sobres",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y449.12",
+          "presentation": "100 sobres",
+          "commercial_field": "attributes"
+        },
+        {
+          "field": "brand",
+          "value": "Hileret",
+          "unit": null,
+          "quote": "Hileret Clásico 8 x 100 sobres",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y449.12",
+          "presentation": "100 sobres",
+          "commercial_field": "brand"
+        },
+        {
+          "field": "logistic_dun",
+          "value": "17790490998061",
+          "unit": null,
+          "quote": "17790490998061",
+          "location": "pagina/1/tabla/producto/columna/DUN/x192.58/y449.16",
+          "presentation": "100 sobres",
+          "commercial_field": "attributes"
+        }
+      ]
+    },
+    {
+      "selector": {
+        "name": "Hileret Clásico líquido 250 ml",
+        "brand": "Hileret",
+        "presentation": "250 ml"
+      },
+      "identity": {
+        "name": "Hileret Clásico",
+        "ean": "7790490998231",
+        "presentation": "250 ml",
+        "brand": "Hileret",
+        "manufacturer": null,
+        "is_combo": null
+      },
+      "parse_status": "TEXT_EXTRACTED",
+      "extraction_scope": "Pinned Hileret original: product table on page 1 only; pending human review",
+      "claims": [
+        {
+          "field": "product_name",
+          "value": "Hileret Clásico",
+          "unit": null,
+          "quote": "Hileret Clásico 9 x 250 ml",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y387.78",
+          "presentation": "250 ml",
+          "commercial_field": "attributes"
+        },
+        {
+          "field": "presentation",
+          "value": "250 ml",
+          "unit": null,
+          "quote": "Hileret Clásico 9 x 250 ml",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y387.78",
+          "presentation": "250 ml",
+          "commercial_field": "presentation"
+        },
+        {
+          "field": "logistic_units",
+          "value": "9",
+          "unit": null,
+          "quote": "Hileret Clásico 9 x 250 ml",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y387.78",
+          "presentation": "250 ml",
+          "commercial_field": "attributes"
+        },
+        {
+          "field": "brand",
+          "value": "Hileret",
+          "unit": null,
+          "quote": "Hileret Clásico 9 x 250 ml",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y387.78",
+          "presentation": "250 ml",
+          "commercial_field": "brand"
+        },
+        {
+          "field": "logistic_dun",
+          "value": "27790490998235",
+          "unit": null,
+          "quote": "27790490998235",
+          "location": "pagina/1/tabla/producto/columna/DUN/x191.61/y387.82",
+          "presentation": "250 ml",
+          "commercial_field": "attributes"
+        }
+      ]
+    }
+  ],
+  "network_calls": 0,
+  "catalogue_assignments": 0,
+  "automatic_approvals": 0
+}

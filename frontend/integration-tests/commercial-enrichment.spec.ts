@@ -30,6 +30,37 @@ test("enriquecimiento respaldado y permisos dentro de los tres pasos", async ({
     .getByLabel("Contraseña", { exact: true })
     .fill("solo-datos-sinteticos");
   await page.getByRole("button", { name: "Ingresar", exact: true }).click();
+  await expect(page.locator("#integration-search")).toBeVisible();
+  if (info.project.name === "mobile") {
+    const headers = { "X-Kiki-UI": "v2" };
+    const session = await (
+      await page.request.get("/api/auth/me", { headers })
+    ).json();
+    const base = `/api/ecomm-app/workspace/${id}`;
+    const current = await (await page.request.get(base, { headers })).json();
+    const evidence = await (
+      await page.request.get(base + "/evidence", { headers })
+    ).json();
+    const name = current.source.product_name;
+    const html = `<html><main><h1>${name}</h1><div itemscope itemtype="https://schema.org/Product"><span itemprop="name">${name}</span><span itemprop="size">250 g</span><img itemprop="image" src="https://fabricante-stage4.invalid/recursos/${id}.png"/></div></main></html>`;
+    const original = await page.request.post(base + "/documents/import", {
+      headers: { ...headers, "X-CSRF-Token": session.csrf_token },
+      data: {
+        kind: "FILE",
+        expected_version: evidence.version,
+        web_snapshot: true,
+        filename: "recurso-sintetico.html",
+        content_type: "text/html",
+        content_base64: Buffer.from(html).toString("base64"),
+        reference_url: `https://fabricante-stage4.invalid/producto/${id}/foto/`,
+        provenance_note:
+          "HTML sintético para comprobar extracción y permisos; no material auténtico del cliente.",
+        declared_consulted_at: new Date().toISOString(),
+        authorized_local_processing: true,
+      },
+    });
+    expect(original.status(), await original.text()).toBe(200);
+  }
   await page.locator("#integration-search").fill(id);
   await page.getByRole("button", { name: "Buscar", exact: true }).click();
   await page.locator(`[data-ecomm-id="${id}"]`).getByRole("checkbox").check();
@@ -47,8 +78,26 @@ test("enriquecimiento respaldado y permisos dentro de los tres pasos", async ({
     .click();
   await expect(card).toContainText("Aprobada y guardada");
   const resourcesPanel = card.getByTestId(`resources-${id}`);
-  await resourcesPanel.getByText("Imágenes y videos · revisar recursos y permisos", { exact: true }).click();
-  await expect(resourcesPanel.getByRole("button", { name: "Revisar autorización" }).first()).toBeVisible();
+  await resourcesPanel
+    .getByText("Imágenes y videos · revisar recursos y permisos", {
+      exact: true,
+    })
+    .click();
+  if (info.project.name === "mobile") {
+    await resourcesPanel
+      .getByRole("button", { name: "Incorporar candidato", exact: true })
+      .first()
+      .click();
+    await card
+      .getByRole("button", { name: "Aprobar ficha", exact: true })
+      .click();
+    await expect(card).toContainText("Aprobada y guardada");
+  }
+  await expect(
+    resourcesPanel
+      .getByRole("button", { name: "Revisar autorización" })
+      .first(),
+  ).toBeVisible();
   const open = card.getByText("Mejorar redacción con IA", { exact: true });
   await open.click();
   await card
@@ -68,7 +117,11 @@ test("enriquecimiento respaldado y permisos dentro de los tres pasos", async ({
   await card.getByText(/^Respaldo y datos contradictorios/).click();
   await expect(card).toContainText("campos con contenido");
   // The panel remains open across editorial approval and reloads its registry.
-  await expect(resourcesPanel.getByRole("button", { name: "Revisar autorización" }).first()).toBeVisible();
+  await expect(
+    resourcesPanel
+      .getByRole("button", { name: "Revisar autorización" })
+      .first(),
+  ).toBeVisible();
   await expect(card).toContainText("permisos");
   if (info.project.name === "desktop") {
     const resources = card.getByTestId(`resources-${id}`);

@@ -1,3 +1,8 @@
+import {
+  CommercialSourceAccess,
+  type SourcePolicy,
+  type SourceReference,
+} from "./CommercialSourceAccess";
 import { useEffect, useRef, useState } from "react";
 import { CatalogError, request } from "./catalog-adapter";
 import "./commercial-three-step.css";
@@ -68,7 +73,24 @@ type Card = {
   pending_send: string[];
   blockers: string[];
   research_error?: string;
+  research_warnings?: { url: string; reason: string }[];
+  identity_candidates?: {
+    document_id: string;
+    source_name: string;
+    document_name: string;
+    source_presentation: string;
+    document_presentation: string;
+    ean_coincides: boolean;
+  }[];
+  source_choices?: {
+    document_id: string;
+    title: string;
+    url: string;
+    changes: Record<string, { value: unknown }>;
+    rejected_fact_ids: string[];
+  }[];
   source_notice: string;
+  source_access_candidates?: SourceReference[];
   citations: {
     id: string;
     field: string;
@@ -150,6 +172,10 @@ export function CommercialThreeStep({
   );
   const [editing, setEditing] = useState<Set<string>>(new Set());
   const [copyAvailable, setCopyAvailable] = useState(false);
+  const [preferredSources, setPreferredSources] = useState<
+    Record<string, string>
+  >({});
+  const [sourcePolicies, setSourcePolicies] = useState<SourcePolicy[]>([]);
   const [copyUsed, setCopyUsed] = useState<
     Record<string, { id: number; revision: number }>
   >({});
@@ -196,6 +222,7 @@ export function CommercialThreeStep({
     if (!alive.current) return;
     setCards(data.items);
     setCopyAvailable(data.copy_available === true);
+    setSourcePolicies(data.source_access_policies || []);
     setJob(data.job);
     setCategories((old) =>
       Object.fromEntries(
@@ -356,6 +383,7 @@ export function CommercialThreeStep({
     setJob(data);
     setConfirm(false);
     setCopyUsed({});
+    setPreferredSources({});
     setEditing(new Set());
     setEdits({});
     dirty.current = false;
@@ -369,7 +397,7 @@ export function CommercialThreeStep({
       !job ||
       !chosen.length ||
       !window.confirm(
-        `¿Aprobar ${chosen.length} fichas con los datos, fuentes y citas mostrados? Se guardarán como borradores; no se otorgan permisos multimedia ni se publica.`,
+        `¿Aprobar ${chosen.length} fichas con los datos, fuentes y citas mostrados? Confirmás las correspondencias nominales mostradas y el rechazo de datos alternativos incompatibles si elegiste una fuente. Se guardarán como borradores; no se otorgan permisos multimedia ni se publica.`,
       )
     )
       return;
@@ -378,6 +406,8 @@ export function CommercialThreeStep({
       items: chosen.map((r) => ({
         ecomm_id: r.ecomm_id,
         expected_fingerprint: r.fingerprint,
+        accept_identity_candidates: !!r.identity_candidates?.length,
+        preferred_source_id: preferredSources[r.ecomm_id],
         copy_id: copyUsed[r.ecomm_id]?.id,
         copy_revision: copyUsed[r.ecomm_id]?.revision,
         fields:
@@ -408,6 +438,11 @@ export function CommercialThreeStep({
         .map((r: { ecomm_id: string }) => r.ecomm_id),
     );
     setCopyUsed((old) =>
+      Object.fromEntries(
+        Object.entries(old).filter(([id]) => !savedIds.has(id)),
+      ),
+    );
+    setPreferredSources((old) =>
       Object.fromEntries(
         Object.entries(old).filter(([id]) => !savedIds.has(id)),
       ),
@@ -882,6 +917,101 @@ export function CommercialThreeStep({
                   información disponible.
                 </p>
               )}
+              {!!row.research_warnings?.length && (
+                <p role="status">
+                  Investigación parcial:{" "}
+                  {row.research_warnings.map((w) => w.reason).join(" · ")}. Se
+                  conservan los documentos recuperados.
+                </p>
+              )}
+              {!!row.identity_candidates?.length && (
+                <section className="commercial-citations">
+                  <b>Comparar identidad antes de aprobar</b>
+                  {row.identity_candidates.map((c) => (
+                    <p key={c.document_id}>
+                      Ecomm-App: {c.source_name} · {c.source_presentation}
+                      <br />
+                      Documento: {c.document_name} · {c.document_presentation} ·{" "}
+                      {c.ean_coincides
+                        ? "EAN coincidente; no prueba identidad por sí solo"
+                        : "EAN no contrastado"}
+                      . La aprobación de la ficha registra tu revisión de esta
+                      correspondencia.
+                    </p>
+                  ))}
+                </section>
+              )}
+              {!!row.source_choices?.length && (
+                <details className="commercial-citations">
+                  <summary>Resolver datos diferentes desde esta ficha</summary>
+                  {row.source_choices.map((option) => (
+                    <section key={option.document_id}>
+                      <b>{option.title}</b>
+                      <small
+                        style={{ display: "block", overflowWrap: "anywhere" }}
+                      >
+                        {option.url}
+                      </small>
+                      {Object.entries(option.changes)
+                        .filter(([k]) =>
+                          [
+                            "description",
+                            "presentation",
+                            "brand",
+                            "manufacturer",
+                            "details",
+                          ].includes(k),
+                        )
+                        .map(([k, f]) => (
+                          <p key={k}>
+                            {names[k] || k}: {String(f.value)}
+                          </p>
+                        ))}
+                      <p>
+                        Al aprobar, se rechazarán{" "}
+                        {option.rejected_fact_ids.length} datos incompatibles de
+                        las otras fuentes mostradas. Se conserva todo el
+                        historial.
+                      </p>
+                      <button
+                        disabled={busy || disabled}
+                        onClick={() => {
+                          if (
+                            !window.confirm(
+                              "¿Usar estos datos y marcar como rechazadas las alternativas incompatibles al aprobar la ficha?",
+                            )
+                          )
+                            return;
+                          dirty.current = true;
+                          setCopyUsed((old) =>
+                            Object.fromEntries(
+                              Object.entries(old).filter(
+                                ([id]) => id !== row.ecomm_id,
+                              ),
+                            ),
+                          );
+                          setPreferredSources((old) => ({
+                            ...old,
+                            [row.ecomm_id]: option.document_id,
+                          }));
+                          setEdits((old) => ({
+                            ...old,
+                            [row.ecomm_id]: Object.fromEntries(
+                              Object.entries(option.changes).map(([k, v]) => [
+                                k,
+                                v.value,
+                              ]),
+                            ),
+                          }));
+                          setEditing((old) => new Set([...old, row.ecomm_id]));
+                        }}
+                      >
+                        Usar estos datos para revisar
+                      </button>
+                    </section>
+                  ))}
+                </details>
+              )}
               {row.source_comparison && (
                 <details className="commercial-citations">
                   <summary>
@@ -912,7 +1042,8 @@ export function CommercialThreeStep({
                         {names[f.field] || f.field} ·{" "}
                         {f.state === "CONTRADICTION"
                           ? "Contradicción: resolver antes de completar este dato"
-                          : f.state === "CORROBORATED"
+                          : f.state === "CORROBORATED" ||
+                              f.state === "COMPLEMENTARY"
                             ? "Coincide en varios documentos"
                             : "Un documento"}
                       </b>
@@ -977,7 +1108,11 @@ export function CommercialThreeStep({
                             Respaldo: {field.evidence_ids.join(", ")}
                           </small>
                           <button
-                            disabled={busy || disabled}
+                            disabled={
+                              busy ||
+                              disabled ||
+                              !!preferredSources[row.ecomm_id]
+                            }
                             onClick={() => {
                               dirty.current = true;
                               setCopyUsed((old) => ({
@@ -1007,6 +1142,17 @@ export function CommercialThreeStep({
                   </section>
                 )}
               </details>
+              {job && (
+                <CommercialSourceAccess
+                  job={job}
+                  id={row.ecomm_id}
+                  candidates={row.source_access_candidates || []}
+                  policies={sourcePolicies}
+                  csrf={csrf}
+                  disabled={busy || disabled || dirty.current}
+                  onChanged={() => loadCards(job)}
+                />
+              )}
               {job && (
                 <CommercialResourceReview
                   key={job.id + ":" + row.ecomm_id}

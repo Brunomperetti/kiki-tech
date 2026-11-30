@@ -40,6 +40,21 @@ class PendingPreview(Research):
             id=doc.id, version=doc.version, digest=doc.digest, body=body
         )
 
+    def identity_blockers(self,item,doc):
+        issues=super().identity_blockers(item,doc)
+        from .documental.identity_candidate import candidate
+        if candidate(item.identity,doc.body):
+            return [issue for issue in issues if not issue.startswith(("Nombre incompatible","Presentación incompatible"))]
+        return issues
+
+    def blockers(self,item,fact,*,include_conflicts=True):
+        issues=super().blockers(item,fact,include_conflicts=include_conflicts)
+        from .documental.identity_candidate import candidate
+        doc=self._document(fact["document_id"])
+        if candidate(item.identity,doc.body) and fact.get("presentation")==doc.body.get("identity",{}).get("presentation"):
+            issues=[i for i in issues if i!="La presentación del hecho no corresponde a la variante."]
+        return issues
+
 
 def captured_facts(source, documentary, *, enhanced=False):
     """Identity from the exact API variant; never parent codes or channel guesses."""
@@ -110,7 +125,8 @@ def card_proposals(facts, *, enhanced=False):
             title += " · " + size
             title_ids.append(presentation["id"])
     lead = title.rstrip(".") + "."
-    lines, ids = [lead], list(title_ids)
+    documentary_description = next((f for f in facts if f["field"] == "product_description"), None)
+    lines, ids = ([documentary_description["value"]], [documentary_description["id"]]) if documentary_description else ([lead],list(title_ids))
     if brand and " ".join(tokens(brand["value"])) not in " ".join(tokens(title)):
         lines.append("Marca: " + brand["value"].rstrip(".") + ".")
         ids.append(brand["id"])
@@ -310,10 +326,11 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     approval = (row.get("automation", {}).get("commercial_flow") or {}).get(
         "card_approval"
     )
-    from .commercial_enrichment_operations import copy_proposal
+    from .commercial_enrichment_operations import copy_proposal,source_choices
     from .documental.source_comparison import compare
     from .documental.completion import proposal_completion
     copy = copy_proposal(flow.db, flow.session, eid)
+    from .documental.identity_candidate import candidate as identity_candidate
     comparison = compare(research, item)
     completion = proposal_completion(proposed, saved["fields"], {}, [f for f in eligible if f["state"] == "APPROVED"], current=True)
     from app.services.tiendanube_product_fields import linked_products
@@ -349,12 +366,16 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         "editorial_schema": 2 if enhanced else 1,
         "category_editorial_suggestion": suggested_editorially,
         "research_links": research_links,
+        "source_access_candidates": [c for c in search_references(row) if c.get("access_review_required") and not c.get("identity_blockers")][:6],
         "media_candidates": media_candidates,
         "tag_suggestion": tag_suggestion,
         "existing_channel_link": bool(links),
         "copy_suggestion": copy,
+        "source_choices":source_choices(research,item,source,saved["fields"]),
         "source_comparison": comparison,
+        "identity_candidates":[c for d in documents if (c := identity_candidate(item.identity,d.body)) and Research.identity_issues(item.identity,d.body)],
         "completion": completion,
+        "research_warnings":row.get("automation",{}).get("additional_source_errors",[]),
     }
 
 
@@ -395,7 +416,9 @@ def cards(flow, ident):
                 }
             )
     config = get_settings()
-    return {"job": flow.detail(ident), "items": items, "copy_available": bool(
+    from .documental.source_access import registry
+    _,access_policies=registry(flow.db)
+    return {"source_access_policies":[{k:p[k] for k in ("host","version","state","expires_at","path_prefixes")} for p in access_policies],"job": flow.detail(ident), "items": items, "copy_available": bool(
         config.kiki_v2_ai_generation_enabled and config.kiki_ai_enabled and config.kiki_ai_api_key.strip()
     )}
 
@@ -435,6 +458,12 @@ def approve(flow, ident, choices):
                 raise ValueError(
                     "Cambió la ficha, su identidad o sus fuentes; revisá nuevamente"
                 )
+            preferred = None
+            if choice.get("preferred_source_id"):
+                if choice.get("copy_id"): raise ValueError("Revisá las diferencias documentales antes de aplicar redacción IA")
+                preferred=next((s for s in before.get("source_choices",[]) if s["document_id"]==choice["preferred_source_id"]),None)
+                if not preferred: raise ValueError("La alternativa documental cambió o ya no es admisible")
+                before={**before,"changes":preferred["changes"]}
             values = choice["fields"]
             copy = before.get("copy_suggestion")
             ai_fields = copy["fields"] if copy else {}
@@ -459,6 +488,12 @@ def approve(flow, ident, choices):
                     Proposals.validate_edit(key, value, {"value": old, "clauses": clauses})
             research = Research(atomic, flow.session)
             case = research.dossier(eid)
+            if preferred:
+                for fact_id in preferred["rejected_fact_ids"]:
+                    case=research.dossier(eid)
+                    fact=next(f for f in case.facts if f["id"]==fact_id)
+                    research.review(eid,case.version,fact_id,fact["version"],"REJECTED",choice["reason"])
+                case=research.dossier(eid)
             selected = [
                 f for f in case.facts if f["id"] in required and f["state"] == "PENDING"
             ]
@@ -476,6 +511,13 @@ def approve(flow, ident, choices):
                     )
                     case = research.dossier(eid)
                     research.extract(eid, case.version, doc_id, doc.version)
+                from .documental.identity_candidate import candidate
+                case=research.dossier(eid)
+                if research.identity_blockers(case,doc) and candidate(case.identity,doc.body):
+                    if not choice.get("accept_identity_candidates"):
+                        raise ValueError("Revisá y confirmá la correspondencia nominal con la fuente antes de aprobar")
+                    research.review_document_identity(eid,case.version,doc.id,doc.version,"APPROVED",choice["reason"])
+                    case=research.dossier(eid)
                 case = research.dossier(eid)
                 decisions = [
                     BatchFactApproval(

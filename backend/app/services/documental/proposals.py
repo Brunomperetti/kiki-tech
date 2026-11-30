@@ -113,13 +113,16 @@ class Proposals:
         by_field, support = {}, {}
         for fact in sorted(facts, key=lambda f: f["id"]):
             prior = by_field.get(fact["field"])
-            if prior and (prior["value"], prior.get("unit")) != (
-                fact["value"], fact.get("unit")
-            ):
+            from document_reader.product_measures import compatible
+            if prior and not compatible(fact["field"], prior, fact):
                 raise ValueError(
                     "Hechos aprobados contradictorios: resolvé las fuentes antes de generar una propuesta."
                 )
-            by_field.setdefault(fact["field"], fact)
+            if prior and fact["field"] == "presentation" and prior["value"] != fact["value"]:
+                parts = list(dict.fromkeys([*prior["value"].split(" · "), fact["value"]]))
+                by_field[fact["field"]] = {**prior, "value":" · ".join(parts)}
+            else:
+                by_field.setdefault(fact["field"], fact)
             support.setdefault(fact["field"], []).append(fact["id"])
         fields, missing = {}, []
 
@@ -256,6 +259,15 @@ class Proposals:
                 "EAN y notas: no se generan ni se consideran verificados por la IA. Las palabras clave SEO solo provienen de identidad y taxonomía aprobadas.",
             ]
         )
+        descriptive = by_field.get("product_description")
+        if descriptive:
+            paragraph = descriptive["value"]
+            add("description", paragraph, ["product_description"], [paragraph])
+            short = paragraph.split(". ")[0].rstrip(".") + "."
+            if len(short) <= TEXT_LIMITS["short_description"]:
+                add("short_description", short, ["product_description"], [short])
+            if len(short) <= min(160,TEXT_LIMITS["seo_description"]):
+                add("seo_description", short, ["product_description"], [short])
         return fields, missing
 
     def get_record(self, ident, draft_id):

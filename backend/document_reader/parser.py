@@ -52,6 +52,7 @@ ALIASES = {
     "conservacion": "storage_conditions",
     "caracteristicas": "characteristics",
     "declaracion comercial": "commercial_claim",
+    "descripcion del producto": "product_description",
     "categoria": "category",
     "subcategoria": "subcategory",
     "formulacion": "formulation",
@@ -417,7 +418,7 @@ class StructuredProductHTML(PageSnapshotHTML):
         return result
 
 
-def pdf_sections(raw):
+def pdf_sections(raw,product_selector=None):
     from .hileret_brochure import matches, STREAM_LIMIT, TOTAL_STREAM_LIMIT
 
     pilot = matches(raw)
@@ -508,7 +509,19 @@ def pdf_sections(raw):
     inspect(reader.trailer)
     if len(reader.pages) > 10:
         raise ValueError("Máximo 10 páginas PDF.")
-    if pilot:
+    if product_selector is not None:
+        from .product_catalog import pdf_product
+        # The already pinned original has its classic-product table on page 1.
+        # Keep the authenticated-byte profile bounded; do not parse four dense
+        # brochure pages inside a four-second child just to select this table.
+        # The pre-existing page-2/Stevia profile remains unchanged without a selector.
+        selected=pdf_product(reader.pages[:1] if pilot else reader.pages,product_selector)
+        if selected:
+            if pilot: selected["extraction_scope"]="Pinned Hileret original: product table on page 1 only; pending human review"
+            return selected
+        if pilot:
+            raise ValueError("El perfil acotado no encontró la fila en la página 1; requiere revisión documental, sin ampliar límites.")
+    if pilot and product_selector is None:
         if len(reader.pages) != 4:
             raise ValueError(
                 "El perfil Hileret requiere el original de cuatro páginas."
@@ -527,7 +540,9 @@ def pdf_sections(raw):
     return sections
 
 
-def parse(name, mime, encoded, *, web_snapshot=False):
+def parse(name, mime, encoded, *, web_snapshot=False, product_selector=None):
+    from .product_catalog import checked_selector
+    checked_selector(product_selector)
     extension = safe_filename(name)
     if mime != MIMES[extension]:
         raise ValueError("El MIME no corresponde a la extensión permitida.")
@@ -551,8 +566,8 @@ def parse(name, mime, encoded, *, web_snapshot=False):
         raise ValueError("Archivo vacío o superior al límite de lectura.")
     json_values = None
     if extension == ".pdf":
-        sections = pdf_sections(raw)
-        if matches(raw):
+        sections = pdf_sections(raw,product_selector)
+        if isinstance(sections,dict) and "parse_status" in sections:
             return sections  # bounded profile result, original bytes retained by the same ingester
     else:
         try:
@@ -589,28 +604,34 @@ def parse(name, mime, encoded, *, web_snapshot=False):
             data = json.loads(text)
             if not isinstance(data, dict) or len(data) > 40:
                 raise ValueError("JSON requiere un objeto plano de hasta 40 campos.")
-            sections, json_values = {}, []
-            for key, value in data.items():
-                if not isinstance(key, str) or len(key) > 80:
-                    raise ValueError("Clave JSON inválida.")
-                if isinstance(value, dict):
-                    if set(value) != {"valor", "unidad"} or not all(
-                        isinstance(v, str) for v in value.values()
-                    ):
+            if product_selector is not None:
+                from .product_catalog import json_product
+                json_values=json_product(data,product_selector)
+                if not json_values: raise ValueError("La API no devolvió un producto explícito único")
+                sections={v[3]:v[4] for v in json_values}
+            else:
+                sections, json_values = {}, []
+                for key, value in data.items():
+                    if not isinstance(key, str) or len(key) > 80:
+                        raise ValueError("Clave JSON inválida.")
+                    if isinstance(value, dict):
+                        if set(value) != {"valor", "unidad"} or not all(
+                            isinstance(v, str) for v in value.values()
+                        ):
+                            raise ValueError(
+                                "Los datos estructurados usan {valor,unidad}, ambos textos."
+                            )
+                        literal, unit = value["valor"], value["unidad"]
+                    elif isinstance(value, str):
+                        literal, unit = value, None
+                    else:
                         raise ValueError(
-                            "Los datos estructurados usan {valor,unidad}, ambos textos."
+                            "No se aceptan JSON anidados, código ni valores no textuales."
                         )
-                    literal, unit = value["valor"], value["unidad"]
-                elif isinstance(value, str):
-                    literal, unit = value, None
-                else:
-                    raise ValueError(
-                        "No se aceptan JSON anidados, código ni valores no textuales."
-                    )
-                location = "json/" + key.replace("~", "~0").replace("/", "~1")
-                quote = json.dumps({key: value}, ensure_ascii=False)
-                sections[location] = quote
-                json_values.append((key, literal, unit, location, quote))
+                    location = "json/" + key.replace("~", "~0").replace("/", "~1")
+                    quote = json.dumps({key: value}, ensure_ascii=False)
+                    sections[location] = quote
+                    json_values.append((key, literal, unit, location, quote))
         else:
             if text.lstrip().startswith(("<", "%PDF-", "PK")):
                 raise ValueError("La firma no corresponde a texto plano.")
@@ -664,12 +685,14 @@ def parse(name, mime, encoded, *, web_snapshot=False):
         from .product_structured import declarations
         headings = [value.split(":", 1)[1].strip() for key, value in sections.items()
                     if key.startswith(("web/h1/", "web/structured-product/h2/")) and ":" in value]
-        if len(headings) == 1:
-            for label, value, location, quote in declarations(text, headings[0]):
+        if len(headings) <= 1:
+            for label, value, location, quote in declarations(text, headings[0] if headings else None):
                 sections[location] = quote
                 entries.append((label, value, None, location, quote))
             if len(sections) > 1000 or sum(map(len, sections.values())) > MAX_TEXT:
                 raise ValueError("Demasiado texto estructurado en el documento")
+        if any(any(ord(c)<32 and c not in "\n\r\t" for c in value) or re.search("[\u202a-\u202e\u2066-\u2069]",value) for value in sections.values()):
+            raise ValueError("Contenido estructurado con controles inseguros")
         # Pages often publish composition in a description paragraph instead
         # of a labelled field. Keep only exact, brief, product-scoped fragments.
         # Never lift generic nutrition, health claims or nearby product cards.
@@ -732,12 +755,18 @@ def parse(name, mime, encoded, *, web_snapshot=False):
             "location": location,
             "quote": quote,
         }
+        if field == "product_description" and field in values:
+            previous=values[field]["value"]
+            if value in previous: continue
+            if previous in value:
+                values[field]=candidate
+                continue
         if field in values and (values[field]["value"], values[field]["unit"]) != (
             value,
             unit or None,
         ):
             ambiguous.add(field)
-        else:
+        elif field not in values:
             values[field] = candidate
     for field in ambiguous:
         values.pop(field, None)
@@ -794,7 +823,10 @@ def parse(name, mime, encoded, *, web_snapshot=False):
         for v in values.values()
         if v["field"] not in {"ean", "sale_type"}
     ]
+    from .product_structured import resources
+    product_resources = resources(text, identity["name"]) if web_snapshot and extension == ".html" and identity.get("name") else {}
     return {
+        "product_resources": product_resources,
         "sections": sections,
         "identity": identity,
         "identity_evidence": {
@@ -811,7 +843,8 @@ def parse(name, mime, encoded, *, web_snapshot=False):
         },
         "claims": claims,
         "parser_warnings": warnings,
-        "parser_blockers": warnings,
+        "parser_blockers": [w for w in warnings if w!="Valores contradictorios dentro del documento: product_description."],
+        "field_blockers": {"product_description":["Descripciones diferentes dentro del original; revisar antes de redactar."]} if "product_description" in ambiguous else {},
         "parse_status": "NEEDS_OCR"
         if extension == ".pdf" and not sections
         else "TEXT_EXTRACTED"

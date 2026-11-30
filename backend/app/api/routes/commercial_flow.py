@@ -95,6 +95,8 @@ def cards(job_id: UUID, db: Session = Depends(get_db), session=Depends(require_s
 
 
 class CardDecision(Strict):
+    preferred_source_id: str | None = Field(default=None,pattern=r"^local-[a-f0-9]{32}$")
+    accept_identity_candidates: bool = False
     ecomm_id: VariantId
     expected_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
     fields: dict = Field(max_length=18)
@@ -520,3 +522,51 @@ def media_review(
         return {"items": results, "automatic_permissions": 0}
 
     return execute(db, run)
+
+
+class SourceAccess(Strict):
+    decision: Literal["APPROVED","REVOKED"] = "APPROVED"
+    ecomm_id: VariantId
+    candidate_url: str = Field(max_length=1000)
+    expected_job_revision: int = Field(ge=1)
+    expected_policy_version: int = Field(ge=0)
+    terms_url: str = Field(max_length=1000)
+    reason: str = Field(min_length=30,max_length=600)
+    path_prefixes: list[str] = Field(min_length=1,max_length=10)
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/source-access")
+def source_access(job_id: UUID, body: SourceAccess, db: Session=Depends(get_db), session=Depends(require_operator)):
+    def operation():
+        from urllib.parse import urlsplit
+        from app.services.documental.source_access import decide,effective_hosts
+        from app.services.documental.commercial_secondary import search_references
+        from app.services.documental.local_documents import LocalDocuments
+        from app.services.documental.contracts import Incorporate
+        from app.services.documental.research import Research
+        flow=CommercialFlow(db,session)
+        job=flow.job(str(job_id))
+        row=next((r for r in job.items if r['ecomm_id']==body.ecomm_id),None)
+        if job.revision!=body.expected_job_revision or not row or (body.decision=='APPROVED' and row['state'] not in {'BLOCKED','PENDING'}):
+            raise ValueError('El trabajo cambió o tiene un paso activo')
+        if not any(c['url']==body.candidate_url and not c.get('identity_blockers') for c in search_references(row)):
+            raise ValueError('Seleccioná una referencia candidata de este producto')
+        host=urlsplit(body.candidate_url).hostname
+        policy=decide(db,session,host=host,expected_version=body.expected_policy_version,decision=body.decision,terms_url=body.terms_url,reason=body.reason,path_prefixes=body.path_prefixes)
+        if body.decision=='REVOKED':
+            return {'policy':policy,'job':flow.detail(str(job_id)),'facts_approved':0,'media_rights_granted':False}
+        from app.services.documental.source_access import permit
+        permit(db,body.candidate_url,flow.service.queue.base_hosts)
+        research=Research(db,session)
+        case=research.dossier(body.ecomm_id)
+        existing=any(d.body.get('source',{}).get('reference_url')==body.candidate_url for d in research.documents(body.ecomm_id))
+        if not existing:
+            LocalDocuments(db,session).incorporate(body.ecomm_id,Incorporate(kind='URL',expected_version=case.version,reference_url=body.candidate_url,provenance_note=body.reason,authorized_local_processing=True),{})
+        flow=CommercialFlow(db,session)
+        flow.service.queue.hosts=effective_hosts(db,flow.service.queue.base_hosts)
+        current=flow.detail(str(job_id))
+        updated=flow.service.revisit_references(str(job_id),current['revision'],body.ecomm_id,selected_url=body.candidate_url)
+        resumed=flow.control(str(job_id),updated['revision'],'resume')
+        return {'policy':policy,'job':resumed,'facts_approved':0,'media_rights_granted':False}
+    return execute(db,operation)

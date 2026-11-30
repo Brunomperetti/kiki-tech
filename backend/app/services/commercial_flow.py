@@ -54,7 +54,7 @@ class CommercialFlow:
         return job
 
     def create(self, key, ids, *, background, simple=False):
-        result = self.service.create(key, ids)
+        result = self.service.create(key, ids, **({"allow_shared_code_candidates":True} if simple else {}))
         job = self.service._job(result["id"], locked=True)
         if not job.items[0]["automation"].get("commercial_flow"):
             rows = deepcopy(job.items)
@@ -78,7 +78,7 @@ class CommercialFlow:
         """Continue with another already-authorized candidate after a definite
         access rejection. Never retry uncertain results or relax identity/quotas.
         """
-        from .documental.source_intake_pipeline import check_identity
+        from .documental.source_intake_pipeline import check_research_identity
         from .documental.source_intake_queue import MAX_ATTEMPTS, _processing
         from .documental.source_fetch import target
         from .editorial_batches.context import sources
@@ -96,7 +96,7 @@ class CommercialFlow:
                     code not in {"SOURCE_HTTP_403", "SOURCE_HTTP_404", "SOURCE_HTTP_410", "SOURCE_ROBOTS_BLOCKED", "AMBIGUOUS_SEARCH_RESULTS", "NO_AUTHORIZED_SOURCE"}):
                 continue
             try:
-                check_identity(row, sources(self.db))
+                check_research_identity(row, sources(self.db))
             except ValueError:
                 continue
             attempted = list(metadata.get("attempted_sources", []))
@@ -104,7 +104,7 @@ class CommercialFlow:
                 attempted.append(row["url"])
             candidates = [c["url"] for c in (metadata.get("internal_context", {}).get("references") or [])]
             candidates += [c["url"] for c in (metadata.get("search", {}).get("results") or [])
-                           if c.get("source_kind") == "OFFICIAL_CANDIDATE" and not c.get("identity_blockers")]
+                           if (c.get("source_kind") == "OFFICIAL_CANDIDATE" or c.get("access_authorized")) and not c.get("identity_blockers")]
             selected = None
             for url in dict.fromkeys(candidates):
                 if url in attempted:
@@ -161,6 +161,8 @@ class CommercialFlow:
         if simple and next_id:
             from .commercial_enrichment_operations import collect_documents
             collect_documents(self, ident, [next_id])
+            from .commercial_enrichment_operations import continue_research
+            continue_research(self,ident,next_id)
         if not self.paused(self.job(ident)):
             self.alternative_sources(ident)
         if any(

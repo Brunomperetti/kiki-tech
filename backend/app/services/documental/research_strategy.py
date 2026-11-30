@@ -110,6 +110,9 @@ def score(identity, candidate):
         if _gtin_check_digit_valid(c)
     }
     reasons, blockers, points = [], [], 0
+    from document_reader.product_measures import relation
+    if relation(str(identity.get("name") or "")+" "+str(identity.get("presentation") or ""),candidate.get("title") or "")=="CONFLICT":
+        blockers.append("Medida o cantidad comercial incompatible en la fuente candidata")
     if expected and codes:
         if codes - expected:
             blockers.append(
@@ -153,3 +156,17 @@ def score(identity, candidate):
         "identity_blockers": blockers,
         "score_is_identity_proof": False,
     }
+
+
+def source_role(identity,candidate):
+    """Discovery label only: brand-like hostname is never official verification."""
+    from .commercial_secondary import tokens
+    host=(urlsplit(candidate.get("url","")).hostname or "").replace("www.","")
+    hints=identity.get("research_context",{}).get("hints",{})
+    brands=[str(h.get("value", "")) for key in ("brand","manufacturer") for h in hints.get(key,[])]
+    if any(all(word in host.replace("-","").replace(".","") for word in tokens(brand) if len(word)>=4) and any(len(word)>=4 for word in tokens(brand)) for brand in brands):
+        return "MANUFACTURER_CANDIDATE"
+    text=(str(candidate.get("title") or "")+" "+str(candidate.get("snippet") or "")).casefold()
+    if re.search(r"distribuidor|mayorista",text):return "DISTRIBUTOR_CANDIDATE"
+    if re.search(r"diet[eé]tica|tienda|shop|store",text):return "SPECIALTY_RETAIL_CANDIDATE"
+    return "PUBLIC_REFERENCE"

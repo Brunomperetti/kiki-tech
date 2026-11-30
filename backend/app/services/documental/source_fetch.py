@@ -16,7 +16,7 @@ import ipaddress
 import re
 import socket
 import ssl
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, unquote
 from urllib.robotparser import RobotFileParser
 
 MAX_SOURCE_BYTES = 524_288
@@ -68,6 +68,8 @@ def target(url, hosts):
     try:
         parsed = urlsplit(url)
         host = parsed.hostname or ""
+        decoded_path=unquote(parsed.path,encoding="utf-8",errors="strict")
+        safe_encoding = not re.search(r"%(?![0-9a-fA-F]{2})|%(?:2[fFeE]|5[cC]|25|00)",parsed.path,re.I) and not any(part in {".",".."} for part in decoded_path.split('/')) and not any(ord(c)<32 or ord(c)==127 for c in decoded_path)
         numeric_product_query = (
             parsed.path.lower().endswith(".aspx")
             and re.fullmatch(r"id=[1-9][0-9]{0,9}", parsed.query) is not None
@@ -84,7 +86,7 @@ def target(url, hosts):
             or parsed.port not in (None, 443)
             or ("?" in url and not numeric_product_query)
             or "#" in url
-            or "%" in url
+            or not safe_encoding
             or "\\" in url
             or any(ord(ch) <= 32 or ord(ch) >= 127 for ch in url)
             or not parsed.path.startswith("/")
@@ -198,7 +200,7 @@ class HTTPSFetcher:
             connection.close()
 
 
-def fetch_html(url, configured_hosts, *, resolver=None, transport=None, max_bytes=MAX_SOURCE_BYTES):
+def fetch_html(url, configured_hosts, *, resolver=None, transport=None, max_bytes=MAX_SOURCE_BYTES, _document_types=("text/html",)):
     """Fetch only after exact domain, public DNS, robots and TLS checks."""
     # The 4-MiB limit is only for explicitly authorized original HTML
     # documents, and the caller still uses a separate opt-in feature flag.
@@ -261,7 +263,7 @@ def fetch_html(url, configured_hosts, *, resolver=None, transport=None, max_byte
     if (
         ipaddress.ip_address(result.remote_ip) != ipaddress.ip_address(ip)
         or result.encoding.lower() != "identity"
-        or not result.content_type.lower().startswith("text/html")
+        or result.content_type.lower().split(";",1)[0].strip() not in _document_types
         or not result.body or len(result.body) > max_bytes
         or "noarchive" in result.robots_tag.lower()
         or b"noarchive" in result.body.lower()
@@ -270,7 +272,8 @@ def fetch_html(url, configured_hosts, *, resolver=None, transport=None, max_byte
             "Respuesta no permitida: tipo, tamaño, IP o política de archivo."
         )
     try:
-        result.body.decode("utf-8-sig")
+        if result.content_type.lower().split(";",1)[0] != "application/pdf":
+            result.body.decode("utf-8-sig")
     except UnicodeError:
         raise ValueError("Página HTML sin codificación UTF-8 válida.") from None
     return result.body, {
@@ -279,9 +282,9 @@ def fetch_html(url, configured_hosts, *, resolver=None, transport=None, max_byte
         "method": "GET",
         "host": host,
         "pinned_public_ip": ip,
-        "content_type": "text/html",
         "size": len(result.body),
         "sha256": hashlib.sha256(result.body).hexdigest(),
+        "content_type":result.content_type.split(";",1)[0].lower(),
         "robots_checked": True,
         "tls_hostname_verified": True,
         "redirects_followed": 0,
@@ -291,3 +294,16 @@ def fetch_html(url, configured_hosts, *, resolver=None, transport=None, max_byte
         "mode": "ALLOWLISTED_SINGLE_PILOT",
         "request_count": 2,
     }
+
+
+def fetch_public_document(url,configured_hosts,**kwargs):
+    raw, trace = fetch_html(url,configured_hosts,_document_types=("text/html","application/pdf","application/json"),**kwargs)
+    mime=trace.get("content_type","").split(";",1)[0].strip().lower()
+    if mime=="application/pdf" and not raw.startswith(b"%PDF-"):
+        raise ValueError("La respuesta no contiene un PDF auténtico")
+    if mime=="application/json":
+        import json
+        try:
+            if not isinstance(json.loads(raw),dict): raise ValueError
+        except (ValueError,UnicodeError): raise ValueError("La API pública no devolvió un objeto JSON válido") from None
+    return raw,trace
