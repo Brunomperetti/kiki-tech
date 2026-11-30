@@ -99,6 +99,7 @@ class CardDecision(Strict):
     expected_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
     fields: dict = Field(max_length=18)
     category_ids: list[int] | None = Field(default=None, max_length=2)
+    include_suggested_tags: bool = False
     reason: str = Field(min_length=20, max_length=600)
 
 

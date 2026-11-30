@@ -18,6 +18,9 @@ def suggest_categories(name, categories):
         return []
     by_id = {c["id"]: c for c in categories}
     ranked = []
+    # Generic formats such as barra/caja must not outweigh the actual
+    # product type. Keep ambiguous matches pending for human review.
+    generic = {"barra", "barrita", "caja", "tableta", "paquete", "bolsa", "frasco", "botella", "envase", "unidad"}
     for c in categories:
         parent = by_id.get(c.get("parent"))
         if not parent or parent.get("parent"):
@@ -25,7 +28,8 @@ def suggest_categories(name, categories):
         words = normalized_words(c["name"])
         matching = signal & words
         if matching:
-            ranked.append((len(matching), len(matching) == len(words), c, parent))
+            specificity = sum(1 if word in generic else 3 for word in matching)
+            ranked.append((specificity, len(matching) == len(words), c, parent))
     if not ranked:
         return []
     best = max((a, b) for a, b, _, _ in ranked)
@@ -91,3 +95,27 @@ def explicit_presentation(name):
     if not 0 < float(number) <= 100000:
         return None
     return number.replace(".", ",") + " " + unit
+
+
+def suggested_tags(fields):
+    """Use only the displayed editorial identity, not unrelated search terms."""
+    title = str(fields.get("title") or "").strip()
+    brand = str(fields.get("brand") or "").strip()
+    if not title:
+        return ""
+    values = [*title.split(" · "), brand]
+    # SEO keywords may be longer than channel limits or include compound
+    # punctuation; take only the title components and brand already shown.
+    result = []
+    seen = set()
+    for value in values:
+        value = " ".join(value.split()).lower().replace(",", " ")
+        value = " ".join(value.split())
+        key = tuple(tokens(value))
+        if not key or key in seen or len(value) > 100:
+            continue
+        if len(", ".join([*result, value])) > 450:
+            break
+        seen.add(key)
+        result.append(value)
+    return ", ".join(result)

@@ -21,7 +21,7 @@ from app.services.ecomm_api_product_workspace_service import (
 from app.services.tiendanube_product_fields import option_snapshot
 from app.core.config import get_settings
 from app.services.documental.commercial_secondary import secondary_brand, search_references, tokens
-from app.services.documental.commercial_enrichment import commercial_title, usage_clause, suggest_categories, reference_links, explicit_presentation
+from app.services.documental.commercial_enrichment import commercial_title, usage_clause, suggest_categories, reference_links, explicit_presentation, suggested_tags
 
 
 class PendingPreview(Research):
@@ -145,6 +145,21 @@ def card_proposals(facts, *, enhanced=False):
         else:
             proposals.pop(key, None)
     return proposals, missing
+
+
+def fill_internal_classification(fields, selected_categories):
+    """Fill only a compatible internal classification, never join two families."""
+    parent = selected_categories[0]["name"].strip()
+    existing_parent = str(fields.get("category") or "").strip()
+    existing_child = str(fields.get("subcategory") or "").strip()
+    if not existing_parent and not existing_child and len(parent) <= TEXT_LIMITS["category"]:
+        fields["category"] = parent
+        existing_parent = parent
+    if (len(selected_categories) == 2 and not existing_child
+            and existing_parent.casefold() == parent.casefold()):
+        child = selected_categories[1]["name"].strip()
+        if child and len(child) <= TEXT_LIMITS["subcategory"]:
+            fields["subcategory"] = child
 
 
 def card(flow, row, catalog=None, *, budget_checked=False):
@@ -295,6 +310,15 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     approval = (row.get("automation", {}).get("commercial_flow") or {}).get(
         "card_approval"
     )
+    from app.services.tiendanube_product_fields import linked_products
+    links = linked_products(flow.db, str(get_settings().tiendanube_store_id), eid)
+    tag_suggestion = ""
+    if not links and not fields.get("tiendanube", {}).get("tags"):
+        tag_suggestion = suggested_tags(fields)
+    if links:
+        # Simple mode never replaces the tags of an existing remote product.
+        # The advanced explicit field workflow remains available for that.
+        send_fields = [key for key in send_fields if key != "tags"]
     return {
         "ecomm_id": eid,
         "identity": saved["source"],
@@ -320,6 +344,8 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         "category_editorial_suggestion": suggested_editorially,
         "research_links": research_links,
         "media_candidates": media_candidates,
+        "tag_suggestion": tag_suggestion,
+        "existing_channel_link": bool(links),
     }
 
 
@@ -514,6 +540,17 @@ def approve(flow, ident, choices):
                     **merged.get("tiendanube", {}),
                     "categories": ",".join(str(i) for i in category_ids),
                 }
+            # A human-selected real category can also classify the internal
+            # draft. Never overwrite existing internal taxonomy.
+            if category_ids and not unchanged_categories:
+                fill_internal_classification(merged, selected_categories)
+            if choice.get("include_suggested_tags") is True:
+                tags = before.get("tag_suggestion")
+                # Never replace tags in a linked product or save words from
+                # rejected/edited identity fields that were not approved.
+                if not tags or before["existing_channel_link"] or tags != suggested_tags(merged):
+                    raise ValueError("La sugerencia de tags cambió o el producto ya tiene destino; revisá la ficha antes de aprobar")
+                merged["tiendanube"] = {**merged.get("tiendanube", {}), "tags": tags}
             saved = EcommApiProductWorkspace(atomic).save(
                 eid, merged, "DRAFT", before["workspace_version"], session=flow.session
             )
