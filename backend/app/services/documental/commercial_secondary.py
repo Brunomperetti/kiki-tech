@@ -136,5 +136,12 @@ def search_references(row):
             continue
         for ref in result.get("results") or []:
             if isinstance(ref, dict) and ref.get("url"):
-                all_refs.setdefault(ref["url"], ref)
+                previous = all_refs.get(ref["url"])
+                # A later manufacturer query may return the same page without
+                # the EAN in its snippet. Keep the stronger exact-code lead.
+                if previous is None or (
+                    "EAN exacto presente en la referencia" in (ref.get("identity_signals") or [])
+                    and "EAN exacto presente en la referencia" not in (previous.get("identity_signals") or [])
+                ):
+                    all_refs[ref["url"]] = ref
     return list(all_refs.values())[:10]

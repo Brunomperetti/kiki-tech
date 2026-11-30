@@ -403,3 +403,13 @@ def test_explicit_catalog_size_without_guessing_shipping_weight():
     assert p["title"]["value"].lower().count("50") == 1
     assert "weight" not in p
     assert p["seo_keywords"]["value"]
+
+
+def test_followup_research_preserves_exact_ean_snippet_for_same_url():
+    from datetime import datetime, timezone
+    from app.services.documental.commercial_secondary import search_references
+    timestamp = datetime.now(timezone.utc).isoformat()
+    exact = {"url": "https://example.com/product", "title": "Chocolate", "snippet": "606110439800 Brand Dr Cacao", "identity_signals": ["EAN exacto presente en la referencia"]}
+    followup = {**exact, "snippet": "Chocolate", "identity_signals": []}
+    row = {"automation": {"search": {"queried_at": timestamp, "results": [followup]}, "search_history": [{"queried_at": timestamp, "results": [exact]}]}}
+    assert search_references(row) == [exact]
