@@ -78,7 +78,13 @@ def card_proposals(facts):
         return proposals, missing
     title = " ".join(name["value"].split())
     if title.isupper():
-        title = title[:1] + title[1:].lower()
+        # Normalize a catalogue's all-capitals text; preserve short
+        # identifiers such as DR, XL or a size suffix.
+        title = " ".join(
+            word if len(word) <= 3 and word not in {"DE", "DEL", "LA", "EL", "LOS", "LAS", "CON", "SIN", "POR", "PARA", "Y"} else word.lower()
+            for word in title.split()
+        )
+        title = title[:1].upper() + title[1:]
     if not title:
         return proposals, missing
     if presentation:

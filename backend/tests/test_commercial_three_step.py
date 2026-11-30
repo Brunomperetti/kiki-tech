@@ -272,8 +272,8 @@ def test_duplicate_api_presentation_is_not_a_second_title():
     source = {"ecomm_id": "1", "product_name": "BARRA DE CHOCOLATE 80 % DR",
               "variant_description": "BARRA DE CHOCOLATE 80 % DR"}
     proposed, _ = card_proposals(captured_facts(source, []))
-    assert proposed["title"]["value"] == "Barra de chocolate 80 % dr"
-    assert proposed["description"]["value"] == "Barra de chocolate 80 % dr."
+    assert proposed["title"]["value"] == "Barra de chocolate 80 % DR"
+    assert proposed["description"]["value"] == "Barra de chocolate 80 % DR."
     assert "presentation" not in proposed
 
 
@@ -301,3 +301,50 @@ def test_secondary_ean_brand_needs_label_and_two_matching_domains():
     assert secondary_brand(source, [refs[0], conflict]) is None
     same_domain = {**refs[1], "url": "https://shop.example.com/otro"}
     assert secondary_brand(source, [refs[0], same_domain]) is None
+    sibling = {**refs[1], "url": "https://catalog.example.com/otro"}
+    assert secondary_brand(source, [refs[0], sibling]) is None
+
+
+def test_secondary_candidate_approval_is_editorial_not_official(engine, factory):
+    from sqlalchemy import select
+    from app.database.models import CatalogSnapshot
+
+    search, http = factory
+    with Session(engine) as db:
+        snapshot = db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == "ECOMM_APP_API_STAGE"))
+        payload = deepcopy(snapshot.payload)
+        for page in payload:
+            for parent in page["items"]:
+                for variant in parent["variants"]:
+                    if str(variant["id"]) == IDENT:
+                        parent["description"] = "BARRA DE CHOCOLATE 80 % DR"
+                        variant["variant_description"] = "BARRA DE CHOCOLATE 80 % DR"
+                        variant["gtin"] = "606110439800"
+                        variant["barcode"] = "606110439800"
+        snapshot.payload = payload
+        db.commit()
+        search.results = [
+            {"url": "https://shop.example.com/barra", "title": "Chocolate 80% DR CACAO",
+             "snippet": "606110439800 Brand DR CACAO", "source_kind": "SECONDARY"},
+            {"url": "https://shop.example.org/barra", "title": "DR CACAO Chocolate 80%",
+             "snippet": "EAN 606110439800", "source_kind": "SECONDARY"},
+        ]
+        flow = CommercialFlow(db, USER)
+        job = flow.create(str(uuid4()), [IDENT], background=False, simple=True)
+        flow.step(job["id"], job["revision"])
+        row = cards(flow, job["id"])["items"][0]
+        assert row["fields"]["brand"] == "Dr Cacao", row
+        assert not row["approved"]
+        assert len(row["citations"]) == 2
+        assert not db.get(Dossier, IDENT).facts
+        assert len(search.calls) == 1
+        assert not http.requests
+        result = approve(flow, job["id"], [decision(row)])
+        assert result["items"][0]["state"] == "SAVED_DRAFT", result
+        saved = EcommApiProductWorkspace(db).get(IDENT)
+        assert saved["fields"]["brand"] == "Dr Cacao"
+        assert len(saved["fields"]["sources"]) == 2
+        assert all(not r["verified"] for r in saved["fields"]["sources"])
+        assert not db.get(Dossier, IDENT).facts
+        assert not saved["fields"]["media"]
+        assert cards(flow, job["id"])["items"][0]["approved"]

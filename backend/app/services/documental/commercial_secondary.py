@@ -3,6 +3,7 @@
 These are not archived originals, certified facts, or permission to copy media.
 Only corroborated brand labels are proposed for a human commercial decision.
 """
+from datetime import datetime, timedelta, timezone
 import ipaddress
 import re
 import unicodedata
@@ -33,7 +34,11 @@ def host_of(url):
             ipaddress.ip_address(h)
             return ""
         except ValueError:
-            return h
+            # Treat subdomains as one source. Common country-code commercial
+            # suffixes need three labels; a shared parent never counts twice.
+            parts = h.rstrip(".").split(".")
+            depth = 3 if len(parts) >= 3 and len(parts[-1]) == 2 and parts[-2] in {"com", "net", "org", "co", "gob", "gov", "edu"} else 2
+            return ".".join(parts[-depth:])
     except (TypeError, ValueError):
         return ""
 
@@ -76,7 +81,7 @@ def secondary_brand(source, results):
     name_words = set(tokens(source.get("product_name") or source.get("name")))
     choices = {}
     labels = []
-    for host, _, candidate in matches:
+    for _, _, candidate in matches:
         snippet = " ".join(tokens(candidate.get("snippet")))
         label = re.search(r"\b(?:marca|brand)\s+(.{1,100})", snippet)
         if not label:
@@ -122,6 +127,12 @@ def search_references(row):
     all_refs = {}
     for result in [meta.get("search"), *reversed(meta.get("search_history") or [])]:
         if not isinstance(result, dict):
+            continue
+        try:
+            observed = datetime.fromisoformat(result.get("queried_at", ""))
+            if observed.tzinfo is None or not timedelta(0) <= datetime.now(timezone.utc) - observed <= timedelta(days=30):
+                continue
+        except (TypeError, ValueError):
             continue
         for ref in result.get("results") or []:
             if isinstance(ref, dict) and ref.get("url"):

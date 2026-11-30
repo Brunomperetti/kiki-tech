@@ -726,6 +726,11 @@ export function CommercialThreeStep({
                     : "Sin recursos autorizados disponibles."}
                 </p>
               </div>
+              {row.citations.some((c) => c.secondary) && (
+                <p className="commercial-missing">
+                  Marca candidata por EAN: contrastá las referencias comerciales antes de aprobar.
+                </p>
+              )}
               {row.citations.length > 0 && (
                 <details className="commercial-citations" open={row.citations.some((c) => c.secondary) || undefined}>
                   <summary>
@@ -739,7 +744,7 @@ export function CommercialThreeStep({
                       </b>
                       <p>«{c.quote}»</p>
                       <small>
-                        {c.url && <a href={c.url} target="_blank" rel="noreferrer noopener">{c.url}</a>} · {c.location}
+                        {c.url?.startsWith("https://") ? <a href={c.url} target="_blank" rel="noreferrer noopener">{c.url}</a> : c.url} · {c.location}
                         {c.source_pending
                           ? " · Se revisa al aprobar esta ficha"
                           : ""}
