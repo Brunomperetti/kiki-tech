@@ -147,6 +147,21 @@ def card_proposals(facts, *, enhanced=False):
     return proposals, missing
 
 
+def fill_internal_classification(fields, selected_categories):
+    """Fill only a compatible internal classification, never join two families."""
+    parent = selected_categories[0]["name"].strip()
+    existing_parent = str(fields.get("category") or "").strip()
+    existing_child = str(fields.get("subcategory") or "").strip()
+    if not existing_parent and not existing_child and len(parent) <= TEXT_LIMITS["category"]:
+        fields["category"] = parent
+        existing_parent = parent
+    if (len(selected_categories) == 2 and not existing_child
+            and existing_parent.casefold() == parent.casefold()):
+        child = selected_categories[1]["name"].strip()
+        if child and len(child) <= TEXT_LIMITS["subcategory"]:
+            fields["subcategory"] = child
+
+
 def card(flow, row, catalog=None, *, budget_checked=False):
     eid = row["ecomm_id"]
     if not budget_checked:
@@ -300,6 +315,10 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     tag_suggestion = ""
     if not links and not fields.get("tiendanube", {}).get("tags"):
         tag_suggestion = suggested_tags(fields)
+    if links:
+        # Simple mode never replaces the tags of an existing remote product.
+        # The advanced explicit field workflow remains available for that.
+        send_fields = [key for key in send_fields if key != "tags"]
     return {
         "ecomm_id": eid,
         "identity": saved["source"],
@@ -524,10 +543,7 @@ def approve(flow, ident, choices):
             # A human-selected real category can also classify the internal
             # draft. Never overwrite existing internal taxonomy.
             if category_ids and not unchanged_categories:
-                if not merged.get("category") and selected_categories[0].get("name") and len(selected_categories[0]["name"]) <= TEXT_LIMITS["category"]:
-                    merged["category"] = selected_categories[0]["name"]
-                if len(selected_categories) == 2 and not merged.get("subcategory") and len(selected_categories[1]["name"]) <= TEXT_LIMITS["subcategory"]:
-                    merged["subcategory"] = selected_categories[1]["name"]
+                fill_internal_classification(merged, selected_categories)
             if choice.get("include_suggested_tags") is True:
                 tags = before.get("tag_suggestion")
                 # Never replace tags in a linked product or save words from

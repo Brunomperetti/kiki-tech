@@ -438,3 +438,33 @@ def test_tags_opt_in_saved_on_new_product_only(engine, factory):
         saved = EcommApiProductWorkspace(db).get(IDENT)
         assert saved["fields"]["tiendanube"]["tags"] == row["tag_suggestion"]
         assert cards(flow, job["id"])["items"][0]["approved"]
+
+
+def test_internal_taxonomy_does_not_mix_existing_families():
+    from app.services.commercial_cards import fill_internal_classification
+    selected = [{"name": "Alimentos y Bebidas"}, {"name": "Dulces y Chocolates"}]
+    fields = {"category": "Pastas", "subcategory": ""}
+    fill_internal_classification(fields, selected)
+    assert fields == {"category": "Pastas", "subcategory": ""}
+    fields = {"category": "Alimentos y Bebidas", "subcategory": ""}
+    fill_internal_classification(fields, selected)
+    assert fields["subcategory"] == "Dulces y Chocolates"
+    fields = {}
+    fill_internal_classification(fields, selected)
+    assert fields == {"category": "Alimentos y Bebidas", "subcategory": "Dulces y Chocolates"}
+
+
+def test_simplified_tags_are_excluded_after_linking(engine, factory, monkeypatch):
+    from app.services import tiendanube_product_fields
+    with Session(engine) as db:
+        flow = CommercialFlow(db, USER)
+        job = flow.create(str(uuid4()), [IDENT], background=False, simple=True)
+        flow.step(job["id"], job["revision"])
+        row = cards(flow, job["id"])["items"][0]
+        assert approve(flow, job["id"], [decision(row, include_suggested_tags=True)])["items"][0]["state"] == "SAVED_DRAFT"
+        assert "tags" in cards(flow, job["id"])["items"][0]["send_fields"]
+        monkeypatch.setattr(tiendanube_product_fields, "linked_products", lambda *a: [{"product_id": "123", "variant_id": "456"}])
+        after = cards(flow, job["id"])["items"][0]
+        assert after["approved"]
+        assert "tags" not in after["send_fields"]
+        assert after["fields"]["tiendanube"]["tags"]
