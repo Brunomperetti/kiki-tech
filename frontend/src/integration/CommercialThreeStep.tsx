@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { request } from "./catalog-adapter";
+import { CatalogError, request } from "./catalog-adapter";
 import "./commercial-three-step.css";
 import type { EcommEditableFields } from "../types/ecomm-app";
 
@@ -41,6 +41,7 @@ type Card = {
     location: string;
     url?: string;
     source_pending: boolean;
+    secondary?: boolean;
   }[];
 };
 type Receipt = {
@@ -276,6 +277,24 @@ export function CommercialThreeStep({
     const selection = [...ids].sort().join(",");
     if (requestKey.current?.selection !== selection)
       requestKey.current = { selection, key: crypto.randomUUID() };
+    // Read existing real categories, refreshing only if the capture expired.
+    // This is a Tiendanube read; failure must not block completing content.
+    try {
+      const path = "/api/ecomm-app/workspace/channels/tn/submissions/options";
+      try {
+        await request(path + "/current");
+      } catch (error) {
+        if (!(error instanceof CatalogError) || ![404, 409].includes(error.status)) {
+          throw error;
+        }
+        await request(path + "/refresh", {
+          method: "POST",
+          headers: { "X-CSRF-Token": csrf },
+        });
+      }
+    } catch {
+      // No category assignment without a verified current capture.
+    }
     const data = await api(root, {
       request_key: requestKey.current.key,
       ecomm_ids: [...ids],
@@ -711,8 +730,13 @@ export function CommercialThreeStep({
                     : "Sin recursos autorizados disponibles."}
                 </p>
               </div>
+              {row.citations.some((c) => c.secondary) && (
+                <p className="commercial-missing">
+                  Marca candidata por EAN: contrastá las referencias comerciales antes de aprobar.
+                </p>
+              )}
               {row.citations.length > 0 && (
-                <details className="commercial-citations">
+                <details className="commercial-citations" open={row.citations.some((c) => c.secondary) || undefined}>
                   <summary>
                     Fuentes de los datos · {row.citations.length}
                   </summary>
@@ -724,7 +748,7 @@ export function CommercialThreeStep({
                       </b>
                       <p>«{c.quote}»</p>
                       <small>
-                        {c.url} · {c.location}
+                        {c.url?.startsWith("https://") ? <a href={c.url} target="_blank" rel="noreferrer noopener">{c.url}</a> : c.url} · {c.location}
                         {c.source_pending
                           ? " · Se revisa al aprobar esta ficha"
                           : ""}

@@ -428,14 +428,35 @@ class CatalogAutomation:
                     and not c.get("identity_blockers")
                     and c.get("title")
                 ]
-                if len(credible) != 1:
+                if not credible:
                     raise
+                # Corroborated secondary brand is useful for the commercial
+                # card without spending a second search on an unknown domain.
+                from .commercial_secondary import secondary_brand
+                simple = row["automation"].get("commercial_flow", {}).get("simple")
+                identity = row.get("expected_identity_v2", {})
+                if simple and secondary_brand(identity, credible):
+                    raise
+                if len(credible) != 1:
+                    # Several conflicting leads are not proof of identity.
+                    # Continue only with a corroborated phrase in titles.
+                    from .commercial_secondary import matching_references
+                    matches = matching_references(identity, credible)
+                    if len({host for host, _, _ in matches}) < 2:
+                        raise
+                    common = set(matches[0][1]).intersection(*(set(words) for _, words, _ in matches[1:]))
+                    common = [word for word in matches[0][1] if word in common and len(word) >= 3]
+                    if not common:
+                        raise
+                    hint_title = " ".join(dict.fromkeys(common))
+                else:
+                    hint_title = credible[0]["title"]
                 job = self._job(ident, locked=True)
                 rows = deepcopy(job.items)
                 current = next(r for r in rows if r["ecomm_id"] == ecomm_id)
                 current["automation"].setdefault("internal_context", {})[
                     "search_reference_title"
-                ] = credible[0]["title"][:300]
+                ] = hint_title[:300]
                 self.queue._update(
                     job, rows, "SECONDARY_IDENTITY_HINT_RECORDED_NOT_VERIFIED"
                 )
