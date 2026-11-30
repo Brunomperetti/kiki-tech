@@ -430,14 +430,18 @@ class CatalogAutomation:
                 ]
                 if not credible:
                     raise
-                # Corroborated secondary brand is useful for the commercial
-                # card without spending a second search on an unknown domain.
                 from .commercial_secondary import secondary_brand
                 simple = row["automation"].get("commercial_flow", {}).get("simple")
                 identity = row.get("expected_identity_v2", {})
-                if simple and secondary_brand(identity, credible):
-                    raise
-                if len(credible) != 1:
+                brand = secondary_brand(identity, credible) if simple else None
+                # Only a single-product explicit completion may spend an
+                # additional existing-budget request on a brand-specific query.
+                # Batch runs keep the original cheap candidate behavior.
+                if brand:
+                    if len(job.items) != 1 or row["automation"]["search_requests"] >= row["automation"]["search_limit"]:
+                        raise
+                    hint_title = brand["value"]
+                elif len(credible) != 1:
                     # Several conflicting leads are not proof of identity.
                     # Continue only with a corroborated phrase in titles.
                     from .commercial_secondary import matching_references
@@ -457,10 +461,18 @@ class CatalogAutomation:
                 current["automation"].setdefault("internal_context", {})[
                     "search_reference_title"
                 ] = hint_title[:300]
+                if brand:
+                    current["automation"]["internal_context"]["secondary_brand_discovery"] = brand["value"]
                 self.queue._update(
                     job, rows, "SECONDARY_IDENTITY_HINT_RECORDED_NOT_VERIFIED"
                 )
-            return self._search_round(ident, ecomm_id, token, "MANUFACTURER_PRODUCT")
+            try:
+                return self._search_round(ident, ecomm_id, token, "MANUFACTURER_PRODUCT")
+            except PipelineError as followup:
+                if row["automation"].get("commercial_flow", {}).get("simple") and followup.code in {"SEARCH_BUDGET_EXHAUSTED", "GLOBAL_SEARCH_DAILY_BUDGET", "SEARCH_UNAVAILABLE"}:
+                    # The first search remains available as a partial result.
+                    raise error
+                raise
 
     def _search_round(self, ident, ecomm_id, token, stage):
         self._before_network()
