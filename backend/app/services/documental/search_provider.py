@@ -117,7 +117,9 @@ class SearchProvider:
             for key in ("manufacturer", "brand")
             for h in hints.get(key, [])[:2]
         ]
-        if not codes and not public_hints:
+        from document_reader.product_measures import dimensions
+        specific_name = len([w for w in name.split() if len(w)>=3])>=3 and bool(dimensions(name + " " + str(presentation)))
+        if not codes and not public_hints and not specific_name:
             raise SearchIdentityError(
                 "Falta EAN/GTIN válido o marca/fabricante candidato. Completá la identidad o registrá una URL de producto; no se ejecuta una búsqueda genérica por nombre incompleto."
             )

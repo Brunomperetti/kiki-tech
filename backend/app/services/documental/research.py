@@ -187,6 +187,10 @@ class Research:
             # An explicit *different* EAN remains an identity blocker.
             if key == "ean" and not actual:
                 continue
+            if key == "ean" and expected and actual:
+                from app.services.ecomm_api_product_workspace_service import _gtin_check_digit_valid
+                if _gtin_check_digit_valid(str(expected)) and _gtin_check_digit_valid(str(actual)) and str(expected).zfill(14)==str(actual).zfill(14):
+                    continue
             if expected and (
                 not actual
                 or str(expected).strip().casefold() != str(actual).strip().casefold()
@@ -523,6 +527,7 @@ class Research:
         property_claim = fact["field"] in {
             "commercial_claim",
             "characteristics",
+            "product_description",
         } and bool(
             re.search(r"sin\s+gluten|org[aá]nic[oa]", fact["value"], re.IGNORECASE)
         )
@@ -570,10 +575,8 @@ class Research:
                     or other["state"] in {"REJECTED", "REVOKED"}
                 ):
                     continue
-                if not self.blockers(item, other, include_conflicts=False) and (
-                    other["value"],
-                    other["unit"],
-                ) != (fact["value"], fact["unit"]):
+                from document_reader.product_measures import compatible
+                if not self.blockers(item, other, include_conflicts=False) and not compatible(fact["field"], other, fact):
                     issues.append(
                         f"Dato contradictorio en {other['document_id']}. Rechazá o resolvé el respaldo incompatible antes de aprobar."
                     )

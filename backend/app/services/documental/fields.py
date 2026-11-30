@@ -40,3 +40,5 @@ LABELS.update(
         "logistic_dun": "DUN logístico (no EAN individual)",
     }
 )
+
+LABELS["product_description"] = "Descripción documentada del producto"

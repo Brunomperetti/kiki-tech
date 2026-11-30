@@ -29,7 +29,7 @@ COPY_FIELDS = frozenset({
 # Only grammar, not new commercial or technical claims.
 CONNECTORS = frozenset(
     "a al con de del el en es la las lo los para por que se su sus un una y o "
-    "producto productos presentacion incluye contiene"
+    "producto productos presentacion incluye contiene conoce conoci elegi encontra descubre descubri compra lleva llevate tu tus este esta estos estas"
     .split()
 )
 SCOPE = {

@@ -87,6 +87,7 @@ class Incorporate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["FILE", "URL"]
     web_snapshot: Literal[True, False] = False
+    product_selector: dict[str,str] | None = Field(default=None,max_length=4)
     expected_version: int = Field(ge=0)
     filename: str = Field(default="", max_length=120)
     content_type: str = Field(default="", max_length=80)

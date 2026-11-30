@@ -21,7 +21,10 @@ def belongs(flow, job_id, eid):
 def collect_documents(flow, job_id, ids):
     """Corroborate archived originals without another download or approval."""
     from .commercial_channel_export_service import _budget
-    from .documental.source_intake_pipeline import check_identity, receipt_for_document
+    from .documental.source_intake_pipeline import (
+        check_research_identity,
+        receipt_for_document,
+    )
     from .editorial_batches.context import sources
     from .documental.storage import Document
 
@@ -32,7 +35,7 @@ def collect_documents(flow, job_id, ids):
         if row["ecomm_id"] not in ids:
             continue
         try:
-            check_identity(row, catalog)
+            check_research_identity(row, catalog)
         except ValueError:
             continue
         docs = flow.db.scalars(
@@ -279,3 +282,196 @@ def review_resource(flow, job_id, eid, request):
     )
     flow.db.commit()
     return media_context(flow, job_id, eid)
+
+
+def continue_research(flow, job_id, eid):
+    """At most three existing transport attempts; no additional paid searches.
+
+    Keep every original and receipt. Failures on an additional source never
+    discard the first usable original or retry an uncertain result.
+    """
+    from .documental.source_intake_queue import _processing, MAX_ATTEMPTS, now
+    from .documental.source_access import permit
+    from .documental.storage import Dossier
+    from .documental.commercial_secondary import search_references
+
+    job = flow.service._job(job_id, locked=True)
+    rows = deepcopy(job.items)
+    row = next(r for r in rows if r["ecomm_id"] == eid)
+    metadata = row["automation"]
+    archived = metadata.get("contrasted_originals", [])
+    if row["state"] == "BLOCKED" and archived:
+        prior = archived[-1]
+        failed_url = row.get("url")
+        failed_code = row.get("processing", {}).get("error_code")
+        usage = {
+            k: row.get("processing", {}).get(k)
+            for k in ("download_attempts", "http_requests_reported")
+        }
+        metadata["additional_source_errors"] = [
+            *metadata.get("additional_source_errors", []),
+            {
+                "url": row.get("url"),
+                "reason": row.get("error"),
+                "at": now().isoformat(),
+            },
+        ][-3:]
+        row.update(
+            state="IMPORTED",
+            document_id=prior["document_id"],
+            url=prior["url"],
+            error=None,
+            next_action="REVIEW_EVIDENCE",
+            processing={**deepcopy(prior["processing"]), **usage},
+        )
+        metadata["attempted_sources"] = [
+            *metadata.get("attempted_sources", []),
+            failed_url,
+        ][-10:]
+        if (
+            failed_code
+            not in {
+                "SOURCE_HTTP_403",
+                "SOURCE_HTTP_404",
+                "SOURCE_HTTP_410",
+                "SOURCE_ROBOTS_BLOCKED",
+            }
+            or row["attempts"] >= MAX_ATTEMPTS
+        ):
+            flow.service.queue._update(job, rows, "PARTIAL_RESEARCH_PRESERVED")
+            return
+    if row["state"] not in {"IMPORTED", "ALREADY_PRESENT"} or not row.get(
+        "document_id"
+    ):
+        return
+    if not any(r["document_id"] == row["document_id"] for r in archived):
+        archived.append(
+            {
+                "document_id": row["document_id"],
+                "url": row["url"],
+                "processing": deepcopy(row["processing"]),
+            }
+        )
+    metadata["contrasted_originals"] = archived[-3:]
+    if len(archived) >= 3 or row["attempts"] >= MAX_ATTEMPTS:
+        flow.service.queue._update(job, rows, "RESEARCH_SOURCE_LIMIT")
+        return
+    case = flow.db.get(Dossier, eid)
+    facts = [
+        f
+        for f in (case.facts if case else [])
+        if f["state"] not in {"REVOKED", "REJECTED", "STALE"}
+    ]
+    from .documental.media_candidates import candidates
+
+    research = Research(AtomicSession(flow.db), flow.session)
+    if (
+        case
+        and any(f["field"] == "product_description" for f in facts)
+        and any(c.get("document_id") for c in candidates(research, case))
+    ):
+        flow.service.queue._update(job, rows, "RESEARCH_SUFFICIENT_FOR_REVIEW")
+        return
+    docs = research.documents(eid)
+    if (
+        sum((d.body.get("original") or {}).get("size", 0) for d in docs)
+        > 2 * 1024 * 1024
+    ):
+        flow.service.queue._update(job, rows, "RESEARCH_CONTEXT_BUDGET")
+        return
+    attempted = {r["url"] for r in archived} | set(
+        metadata.get("attempted_sources", [])
+    )
+    refs = search_references(row)
+    for ref in sorted(refs, key=lambda r: -r.get("score", 0)):
+        if (
+            ref["url"] in attempted
+            or ref.get("identity_blockers")
+            or ref.get("score", 0) < 20
+        ):
+            continue
+        try:
+            permit(flow.db, ref["url"], flow.service.queue.base_hosts)
+        except ValueError:
+            continue
+        metadata["attempted_sources"] = list(attempted)
+        metadata.pop("refresh_receipt", None)
+        metadata["reused_original"] = False
+        usage = {
+            k: row.get("processing", {}).get(k, 0)
+            for k in ("download_attempts", "http_requests_reported")
+        }
+        row.update(
+            state="PENDING",
+            url=ref["url"],
+            document_id=None,
+            error=None,
+            next_action="FETCH_URL",
+            claim_token=None,
+            claim_until=None,
+            processing={},
+        )
+        row["processing"] = {**_processing(row), **usage}
+        flow.service.queue._update(job, rows, "DEEPEN_AUTHORIZED_SOURCE")
+        return
+    flow.service.queue._update(job, rows, "RESEARCH_REVIEW_AVAILABLE")
+
+
+def source_choices(research, case, source, current):
+    """Human alternatives, never a consensus that silently approves sources."""
+    from .commercial_cards import card_proposals, captured_facts
+    from document_reader.product_measures import compatible
+
+    facts = [
+        f
+        for f in case.facts
+        if f["state"] in {"PENDING", "APPROVED", "STALE"}
+        and not research.blockers(case, f, include_conflicts=False)
+    ]
+    conflicting = {
+        f["field"]
+        for f in facts
+        if any(
+            o["field"] == f["field"] and not compatible(f["field"], f, o) for o in facts
+        )
+    }
+    if not conflicting:
+        return []
+    result = []
+    for doc in research.documents(case.ecomm_id):
+        chosen = [f for f in facts if f["document_id"] == doc.id]
+        relevant = {f["field"] for f in chosen} & conflicting
+        if not relevant:
+            continue
+        others = [
+            f
+            for f in facts
+            if f["field"] not in conflicting
+            and f["field"] not in {c["field"] for c in chosen}
+        ]
+        proposals, _ = card_proposals(
+            captured_facts(source, [*others, *chosen], enhanced=True), enhanced=True
+        )
+        rejected = [
+            o["id"]
+            for o in facts
+            if o["document_id"] != doc.id
+            and o["field"] in relevant
+            and any(
+                c["field"] == o["field"] and not compatible(o["field"], o, c)
+                for c in chosen
+            )
+        ]
+        changes = {k: v for k, v in proposals.items() if current.get(k) != v["value"]}
+        result.append(
+            {
+                "document_id": doc.id,
+                "document_version": doc.version,
+                "title": doc.body.get("title", doc.id),
+                "url": doc.body.get("source", {}).get("reference_url"),
+                "changes": changes,
+                "rejected_fact_ids": rejected,
+                "automatic_approval": False,
+            }
+        )
+    return result[:10]

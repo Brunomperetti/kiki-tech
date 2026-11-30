@@ -25,8 +25,8 @@ def parse_local(body, *, max_request=MAX_REQUEST):
         raise ValueError("La captura web debe ser un archivo HTML auténtico guardado localmente.")
     request = json.dumps(
         {
-            key: getattr(body, key)
-            for key in ("filename", "content_type", "content_base64", "web_snapshot")
+            key: getattr(body, key, None)
+            for key in ("filename", "content_type", "content_base64", "web_snapshot", "product_selector")
         }
     ).encode()
     if len(body.content_base64) > 699_052:
@@ -185,7 +185,9 @@ class LocalDocuments:
                 "sha256": hashlib.sha256(body.reference_url.encode()).hexdigest(),
             }
         else:
-            content = parsed
+            content = deepcopy(parsed)
+            if body.product_selector is not None:
+                content["product_selector"] = deepcopy(body.product_selector)
             raw = base64.b64decode(body.content_base64, validate=True)
             original = {
                 "filename": body.filename,
@@ -332,6 +334,8 @@ class LocalDocuments:
         for key in ("sections", "identity", "identity_evidence", "claims",
                     "parser_warnings", "parser_blockers", "parse_status"):
             updated[key] = parsed[key]
+        for key in ("product_resources", "field_blockers"):
+            updated[key] = parsed.get(key, {})
         self.store_revision(doc, updated, "REPARSE_SAVED_HTML")
         self.research.commit_change(
             case, deepcopy(case.facts), "DOCUMENT_REPARSED",

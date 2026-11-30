@@ -27,6 +27,8 @@ router = APIRouter(
 def make_automation(db, session):
     settings = get_settings()
     hosts = settings.kiki_document_source_fetch_hosts
+    from app.services.documental.source_access import effective_hosts
+    access_hosts=effective_hosts(db,hosts)
     return CatalogAutomation(
         db,
         session,
@@ -45,7 +47,7 @@ def make_automation(db, session):
         readiness_check=lambda: _resumable_intake_ready(db),
         network_enabled=bool(
             settings.kiki_document_explicit_url_intake_enabled
-            and settings.kiki_document_source_fetch_hosts.strip()
+            and bool(access_hosts)
         ),
     )
 

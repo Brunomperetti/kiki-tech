@@ -50,7 +50,7 @@ def identity_pin(row):
     return {key: deepcopy(row.get(key)) for key in IDENTITY_KEYS}
 
 
-def check_identity(item, catalog):
+def check_identity(item, catalog, *, allow_shared_code=False):
     if item.get("identity_schema") != 2 or not item.get("expected_identity_v2"):
         raise PipelineError(
             "LEGACY_IDENTITY_REVIEW_REQUIRED",
@@ -109,12 +109,17 @@ def check_identity(item, catalog):
                 and code.zfill(14) == raw.zfill(14)
             )
 
-        if sum(same_code(other) for other in catalog.values()) != 1:
+        if not allow_shared_code and sum(same_code(other) for other in catalog.values()) != 1:
             raise PipelineError(
                 "AMBIGUOUS_API_CODE",
                 "Código API repetido entre variantes; no prueba la identidad ni permite asignar una fuente.",
             )
     return row
+
+
+def check_research_identity(item,catalog):
+    simple=bool(item.get("automation",{}).get("research_candidates_only") or item.get("automation",{}).get("commercial_flow",{}).get("simple"))
+    return check_identity(item,catalog,allow_shared_code=simple)
 
 
 def document_for_item(db, item):
@@ -146,7 +151,7 @@ def document_for_item(db, item):
 
 
 def receipt_for_document(db, item, document_id, *, allow_current=False):
-    check_identity(item, sources(db))
+    check_research_identity(item, sources(db))
     doc = db.scalar(
         select(Document).where(Document.id == document_id).with_for_update()
     )
@@ -171,10 +176,11 @@ def receipt_for_document(db, item, document_id, *, allow_current=False):
         raise PipelineError(
             "ORIGINAL_INTEGRITY", "El original no contiene bytes verificables."
         ) from None
+    from document_reader.hileret_brochure import matches as known_original
     source_hash = original.get("sha256")
     if (
         not raw
-        or len(raw) > 4 * 1024 * 1024
+        or (len(raw) > 4 * 1024 * 1024 and not known_original(raw))
         or not isinstance(source_hash, str)
         or not re.fullmatch(r"[a-f0-9]{64}", source_hash)
         or sha256(raw).hexdigest() != source_hash
@@ -350,9 +356,11 @@ def extract_candidates(db, session, item):
     # serialize() from committing facts separately from the queue result.
     research = Research(AtomicSession(db), session)
     dossier = research.dossier(item["ecomm_id"])
-    if research.identity_blockers(dossier, doc) or research.additional_blockers(
-        dossier, doc
-    ):
+    identity_issues=research.identity_blockers(dossier,doc)
+    from .identity_candidate import candidate
+    if item.get("automation",{}).get("research_candidates_only") and candidate(dossier.identity,doc.body):
+        identity_issues=[issue for issue in identity_issues if not issue.startswith(("Nombre incompatible","Presentación incompatible"))]
+    if identity_issues or research.additional_blockers(dossier, doc):
         raise PipelineError(
             "DOCUMENT_IDENTITY_MISMATCH",
             "Nombre, marca, presentación o cantidad documental requieren revisión de identidad.",

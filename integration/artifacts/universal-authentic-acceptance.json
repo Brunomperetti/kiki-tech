@@ -1,0 +1,189 @@
+{
+  "mode": "OFFLINE_AUTHENTIC_DOCUMENT_ONLY",
+  "source": {
+    "sha256": "bd99c29548cbf683e57b1fd6f2973f37ccef76477e2f6bc45379017a63599291",
+    "size": 6232081,
+    "reference_url": "https://descargas.hileret.com.ar/Hileret/Folleto%20Ventas%20Hileret%2017x25_400s.pdf",
+    "provenance": "Original facilitado por el usuario; procedencia declarada oficial, sin nueva descarga ni verificación de dominio",
+    "freshness": "Fecha de publicación/vigencia desconocida; no demuestra catálogo actual"
+  },
+  "network_calls": 0,
+  "external_writes": 0,
+  "automatic_approvals": 0,
+  "coverage": {
+    "requested_cases": 4,
+    "document_rows_recovered": 2,
+    "identity_conflicts": 1,
+    "authenticated_catalogue_variants": 0,
+    "commercial_cards_approved": 0
+  },
+  "cases": [
+    {
+      "sku_supplied_by_user": "6305",
+      "ecomm_id": null,
+      "requested_identity": {
+        "ean": "7790490998064",
+        "name": "Hileret Forte 100 sobres",
+        "brand": "Hileret",
+        "presentation": "100 sobres"
+      },
+      "document_identity": {
+        "name": "Hileret Clásico",
+        "ean": "7790490998064",
+        "presentation": "100 sobres",
+        "brand": "Hileret",
+        "manufacturer": null,
+        "is_combo": null
+      },
+      "claims": [
+        {
+          "field": "product_name",
+          "value": "Hileret Clásico",
+          "unit": null,
+          "quote": "Hileret Clásico 8 x 100 sobres",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y449.12",
+          "presentation": "100 sobres",
+          "commercial_field": "attributes"
+        },
+        {
+          "field": "presentation",
+          "value": "100 sobres",
+          "unit": null,
+          "quote": "Hileret Clásico 8 x 100 sobres",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y449.12",
+          "presentation": "100 sobres",
+          "commercial_field": "presentation"
+        },
+        {
+          "field": "logistic_units",
+          "value": "8",
+          "unit": null,
+          "quote": "Hileret Clásico 8 x 100 sobres",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y449.12",
+          "presentation": "100 sobres",
+          "commercial_field": "attributes"
+        },
+        {
+          "field": "brand",
+          "value": "Hileret",
+          "unit": null,
+          "quote": "Hileret Clásico 8 x 100 sobres",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y449.12",
+          "presentation": "100 sobres",
+          "commercial_field": "brand"
+        },
+        {
+          "field": "logistic_dun",
+          "value": "17790490998061",
+          "unit": null,
+          "quote": "17790490998061",
+          "location": "pagina/1/tabla/producto/columna/DUN/x192.58/y449.16",
+          "presentation": "100 sobres",
+          "commercial_field": "attributes"
+        }
+      ],
+      "state": "IDENTITY_CONFLICT_FORTE_VS_CLASICO",
+      "approved_facts": 0,
+      "commercial_fiche_saved": false,
+      "pending": [
+        "Identidad auténtica de la variante API y cantidad comercial",
+        "Revisión humana del original y sus citas",
+        "Composición y certificaciones específicas",
+        "Permisos multimedia"
+      ]
+    },
+    {
+      "sku_supplied_by_user": "603",
+      "ecomm_id": null,
+      "requested_identity": {
+        "name": "Hileret Clásico líquido 250 ml",
+        "brand": "Hileret",
+        "presentation": "250 ml"
+      },
+      "document_identity": {
+        "name": "Hileret Clásico",
+        "ean": "7790490998231",
+        "presentation": "250 ml",
+        "brand": "Hileret",
+        "manufacturer": null,
+        "is_combo": null
+      },
+      "claims": [
+        {
+          "field": "product_name",
+          "value": "Hileret Clásico",
+          "unit": null,
+          "quote": "Hileret Clásico 9 x 250 ml",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y387.78",
+          "presentation": "250 ml",
+          "commercial_field": "attributes"
+        },
+        {
+          "field": "presentation",
+          "value": "250 ml",
+          "unit": null,
+          "quote": "Hileret Clásico 9 x 250 ml",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y387.78",
+          "presentation": "250 ml",
+          "commercial_field": "presentation"
+        },
+        {
+          "field": "logistic_units",
+          "value": "9",
+          "unit": null,
+          "quote": "Hileret Clásico 9 x 250 ml",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y387.78",
+          "presentation": "250 ml",
+          "commercial_field": "attributes"
+        },
+        {
+          "field": "brand",
+          "value": "Hileret",
+          "unit": null,
+          "quote": "Hileret Clásico 9 x 250 ml",
+          "location": "pagina/1/tabla/producto/columna/producto/x31.99/y387.78",
+          "presentation": "250 ml",
+          "commercial_field": "brand"
+        },
+        {
+          "field": "logistic_dun",
+          "value": "27790490998235",
+          "unit": null,
+          "quote": "27790490998235",
+          "location": "pagina/1/tabla/producto/columna/DUN/x191.61/y387.82",
+          "presentation": "250 ml",
+          "commercial_field": "attributes"
+        }
+      ],
+      "state": "DOCUMENT_CANDIDATE_REPEATED_CODE_REQUIRES_VARIANT_REVIEW",
+      "approved_facts": 0,
+      "commercial_fiche_saved": false,
+      "pending": [
+        "Identidad auténtica de la variante API y cantidad comercial",
+        "Revisión humana del original y sus citas",
+        "Composición y certificaciones específicas",
+        "Permisos multimedia"
+      ]
+    },
+    {
+      "sku_supplied_by_user": "1098",
+      "name_supplied_by_user": "Barra de chocolate 80 % Dr Cacao",
+      "code_supplied_by_user": "606110439800",
+      "ecomm_id": null,
+      "state": "NO_AUTHENTIC_LOCAL_DOCUMENT_EXTERNAL_NETWORK_RESTRICTED",
+      "approved_facts": 0,
+      "commercial_fiche_saved": false,
+      "claims": []
+    },
+    {
+      "sku_supplied_by_user": "100000999",
+      "name_supplied_by_user": "Aceite de oliva Laur Clásico Bag in Box 5 litros",
+      "code_supplied_by_user": null,
+      "ecomm_id": null,
+      "state": "NO_AUTHENTIC_LOCAL_DOCUMENT_EXTERNAL_NETWORK_RESTRICTED",
+      "approved_facts": 0,
+      "commercial_fiche_saved": false,
+      "claims": []
+    }
+  ]
+}

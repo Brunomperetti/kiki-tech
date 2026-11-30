@@ -107,9 +107,15 @@ def candidates(research, case):
             if str(p.get("name", "")).strip().casefold()
             == str(identity.get("name", "")).strip().casefold()
         ]
-        if len(matched) != 1:
+        # New HTML metadata comes from the resource-limited isolated reader.
+        # Older JSON-LD originals keep their previous stdlib-only fallback.
+        extracted = body.get("product_resources") or {}
+        if extracted.get("name") == identity.get("name"):
+            product = extracted
+        elif len(matched) == 1:
+            product = matched[0]
+        else:
             continue
-        product = matched[0]
         codes = [
             str(product[k])
             for k in ("gtin", "gtin13", "gtin12", "gtin14", "gtin8")
@@ -135,7 +141,7 @@ def candidates(research, case):
             values = value if isinstance(value, list) else [value] if value else []
             for value in values[:10]:
                 if isinstance(value, dict):
-                    value = value.get("contentUrl") or value.get("url")
+                    value = value.get("contentUrl") or value.get("url") or value.get("embedUrl")
                 if not isinstance(value, str):
                     continue
                 url = urljoin(source.get("reference_url", ""), value)
@@ -152,7 +158,7 @@ def candidates(research, case):
                         "document_id": doc.id,
                         "document_version": doc.version,
                         "original_sha256": body["original"]["sha256"],
-                        "origin": "ARCHIVED_PRODUCT_JSONLD",
+                        "origin": "ARCHIVED_PRODUCT_METADATA",
                         "source_review_state": source.get("review_state"),
                         "authorization": "PENDING_PERMISSION",
                         "blockers": [

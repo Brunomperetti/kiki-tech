@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 def compare(research, case):
     documents = {d.id: d for d in research.documents(case.ecomm_id)}
     groups, excluded = defaultdict(list), []
+    for doc in documents.values():
+        excluded.extend({"field":field,"document_id":doc.id,"reasons":reasons} for field,reasons in doc.body.get("field_blockers",{}).items())
     for fact in case.facts:
         doc = documents.get(fact["document_id"])
         if fact["state"] in {"REJECTED", "REVOKED"} or not doc:
@@ -41,6 +43,8 @@ def compare(research, case):
         )
     rows = []
     for field, facts in sorted(groups.items()):
+        from document_reader.product_measures import compatible
+        complementary = len(facts)>1 and all(compatible(field,a,b) for a in facts for b in facts)
         values = {
             (
                 str(f["value"]).strip().casefold(),
@@ -52,7 +56,8 @@ def compare(research, case):
             {
                 "field": field,
                 "state": "CONTRADICTION"
-                if len(values) > 1
+                if len(values) > 1 and not complementary
+                else "COMPLEMENTARY" if len(values)>1 and complementary
                 else "CORROBORATED"
                 if len({f["sha256"] for f in facts if f["sha256"]}) > 1
                 else "SINGLE_SOURCE",

@@ -570,6 +570,7 @@ def _resumable_intake_state_ready(db):
 
 
 def _resumable_intake_ready(db):
+    from app.services.documental.source_access import effective_hosts
     """No implicit migration or network if the operator flag or schema is absent."""
     settings = get_settings()
     if not (
@@ -580,7 +581,7 @@ def _resumable_intake_ready(db):
             or settings.kiki_document_explicit_url_intake_enabled
         )
         and settings.kiki_document_parser_kernel_required
-        and settings.kiki_document_source_fetch_hosts.strip()
+        and (settings.kiki_document_source_fetch_hosts.strip() or bool(effective_hosts(db,settings.kiki_document_source_fetch_hosts)))
         and reader_available()
     ):
         raise HTTPException(403, "Investigación reanudable deshabilitada.")

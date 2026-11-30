@@ -23,7 +23,7 @@ from .source_intake_queue import SourceIntakeQueue, now, _processing
 from .source_intake_pipeline import (
     PipelineError,
     identity_pin,
-    check_identity,
+    check_research_identity,
     receipt_for_document,
 )
 from .storage import Document, Dossier, digest
@@ -160,7 +160,7 @@ class CatalogAutomation:
             raise ValueError("El lote no pertenece al circuito integral.")
         return job
 
-    def create(self, request_key, ids):
+    def create(self, request_key, ids, *, allow_shared_code_candidates=False):
         ids = _selection(ids)
         try:
             if str(UUID(request_key)) != request_key:
@@ -210,6 +210,7 @@ class CatalogAutomation:
                 "claim_until": None,
                 "automation": {
                     "schema_version": 1,
+                    **({"research_candidates_only":True} if allow_shared_code_candidates else {}),
                     "phase": "RESEARCH",
                     "search_requests": 0,
                     "search_limit": self.max_search_requests,
@@ -222,7 +223,7 @@ class CatalogAutomation:
                 },
             }
             try:
-                check_identity(row, catalog)
+                check_research_identity(row, catalog)
                 size = (
                     func.octet_length(cast(Document.body, Text))
                     if self.db.bind.dialect.name == "postgresql"
@@ -492,7 +493,7 @@ class CatalogAutomation:
         row = next(r for r in rows if r["ecomm_id"] == ecomm_id)
         if row["state"] != "RUNNING" or row["claim_token"] != token:
             raise ValueError("El proceso perdió la propiedad del paso.")
-        check_identity(row, sources(self.db))
+        check_research_identity(row, sources(self.db))
         if row["expected_identity_v2"] != initial_row["expected_identity_v2"] or row["automation"].get("internal_context", {}) != identity["research_context"]:
             raise ValueError("Cambió el contexto de investigación antes de reutilizar resultados")
         metadata = row["automation"]
@@ -509,7 +510,7 @@ class CatalogAutomation:
                     "SEARCH_BUDGET_EXHAUSTED",
                     "Se alcanzó el límite persistente de consultas del lote; requiere revisión.",
                 )
-            check_identity(row, sources(self.db))
+            check_research_identity(row, sources(self.db))
             today = now().astimezone(timezone.utc).date().isoformat()
             if self.db.bind.dialect.name == "postgresql":
                 used = self.db.scalar(
@@ -587,23 +588,31 @@ class CatalogAutomation:
             from .research_strategy import score
 
             clean.update(score(identity, clean))
+            from .research_strategy import source_role
+            role=source_role(identity,clean)
+            if role!="PUBLIC_REFERENCE":clean["source_role"]=role
             candidates.append(clean)
             try:
                 target(clean["url"], self.queue.hosts)
+                from .source_access import permit
+                permit(self.db,clean["url"],self.queue.base_hosts)
+                if clean["source_kind"] == "SECONDARY" and clean.get("score",0)>=20:
+                    clean["access_authorized"] = True
                 if (
-                    clean["source_kind"] == "OFFICIAL_CANDIDATE"
+                    (clean["source_kind"] == "OFFICIAL_CANDIDATE" or clean.get("access_authorized"))
                     and not clean["identity_blockers"]
                 ):
                     authorized.append(clean)
             except (ValueError, TypeError):
-                pass
+                if clean.get("score",0)>=15:
+                    clean["access_review_required"] = True
         authorized = list({row["url"]: row for row in authorized}.values())
         job = self._job(ident, locked=True)
         rows = deepcopy(job.items)
         row = next(r for r in rows if r["ecomm_id"] == ecomm_id)
         if row["state"] != "RUNNING" or row["claim_token"] != token:
             raise ValueError("El proceso perdió la propiedad del paso.")
-        check_identity(row, sources(self.db))
+        check_research_identity(row, sources(self.db))
         previous = row["automation"].get("search") or {}
         row["automation"]["search_history"] = [
             *(row["automation"].get("search_history") or []),
@@ -626,7 +635,7 @@ class CatalogAutomation:
                 "SEARCH_RESPONSE_INVALID",
                 "Las referencias exceden el límite de metadatos.",
             )
-        authorized.sort(key=lambda c: (-c.get("score", 0), c["url"]))
+        authorized.sort(key=lambda c: (c.get("source_role")!="MANUFACTURER_CANDIDATE",-c.get("score", 0), c["url"]))
         # Several independently matching pages may be investigated; selecting a
         # retrieval candidate never verifies its official status or its claims.
         strong = [c for c in authorized if c.get("score", 0) >= 60]
@@ -680,7 +689,7 @@ class CatalogAutomation:
                     changed = True
                 continue
             try:
-                check_identity(row, sources(self.db))
+                check_research_identity(row, sources(self.db))
             except PipelineError:
                 metadata["phase"] = "IDENTITY_REVIEW_REQUIRED"
                 metadata["proposal"] = None
@@ -754,7 +763,7 @@ class CatalogAutomation:
         self._proposals(ident)
         return self.detail(ident)
 
-    def revisit_references(self, ident, revision, eid):
+    def revisit_references(self, ident, revision, eid, selected_url=None):
         """Local recovery of an older blocked job; preserve all spent limits."""
         from .source_intake_queue import MAX_ATTEMPTS
         from .research_strategy import context
@@ -777,7 +786,7 @@ class CatalogAutomation:
             raise ValueError(
                 "La variante ya fue procesada o agotó sus intentos; no se reinician límites"
             )
-        source = check_identity(row, sources(self.db))
+        source = check_research_identity(row, sources(self.db))
         size = (
             func.octet_length(cast(Document.body, Text))
             if self.db.bind.dialect.name == "postgresql"
@@ -809,6 +818,8 @@ class CatalogAutomation:
                 permitted.append(ref)
             except ValueError:
                 pass
+        if selected_url is not None:
+            permitted = [r for r in permitted if r["url"] == selected_url]
         if len(permitted) != 1:
             raise ValueError(
                 "Hace falta una referencia interna única con dominio autorizado; registrar o revisar la fuente"
