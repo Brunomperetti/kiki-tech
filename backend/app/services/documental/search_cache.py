@@ -44,7 +44,7 @@ class CachedSearch:
                     metadata.get("search"),
                     *reversed(metadata.get("search_history") or []),
                 ]
-                for result in results[:3]:
+                for result in results[:8]:
                     if not isinstance(result, dict):
                         continue
                     stage = identity.get("search_stage", "EAN_EXACT")

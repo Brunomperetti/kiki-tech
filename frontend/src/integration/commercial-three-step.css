@@ -257,3 +257,5 @@
 .commercial-card-fields>.commercial-edit-field{display:grid;gap:6px;min-width:0}.commercial-card-fields>.commercial-edit-field:nth-child(-n+3),.commercial-card-fields>.commercial-edit-field:nth-child(8){grid-column:1/-1}
 
 .commercial-card-fields>.commercial-edit-field{align-content:start}
+
+.commercial-card-grid > [data-testid="source-batch-access"] { grid-column: 1 / -1; }

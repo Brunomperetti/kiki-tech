@@ -96,7 +96,7 @@ def test_reviewed_alias_clears_only_name_and_presentation_for_exact_document():
     service, case, doc = setup_case()
     mismatches = service.identity_blockers(case, doc)
     assert any(x.startswith("Nombre incompatible") for x in mismatches)
-    assert any(x.startswith("Presentación incompatible") for x in mismatches)
+    assert not any(x.startswith("Presentación incompatible") for x in mismatches)
     assert approve(service, case, doc) == {"status": "stored", "version": 1}
     assert service.identity_blockers(case, doc) == []
     record = case.history[-1]["detail"]
@@ -256,7 +256,7 @@ def test_ecomm_api_ean_may_be_absent_from_manufacturer_page_without_blocking_ali
     issues = service.identity_issues(case.identity, doc.body)
     assert not any(issue.startswith("EAN incompatible") for issue in issues)
     assert any(issue.startswith("Nombre incompatible") for issue in issues)
-    assert any(issue.startswith("Presentación incompatible") for issue in issues)
+    assert not any(issue.startswith("Presentación incompatible") for issue in issues)
     approve(service, case, doc)
     assert service.identity_blockers(case, doc) == []
     assert case.facts == []  # No manufacturer GTIN fact was approved.

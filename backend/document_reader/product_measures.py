@@ -15,7 +15,7 @@ def words(value):
 
 
 MEASURE = re.compile(
-    r"(?<![\w.,])(\d{1,6}(?:[.,]\d{1,3})?)\s*(kilogramos?|kg|gramos?|grs?|g|mililitros?|ml|cc|litros?|lts?|l|sobres?|capsulas?|comprimidos?|tabletas?|unidades?)\b"
+    r"(?<![\w.,])(\d{1,6}(?:[.,]\d{1,3})?)\s*(kilogramos?|kg|gramos?|grs?|g|mililitros?|ml|cc|litros?|lts?|l|sobres?|capsulas?|caps?|comprimidos?|tabletas?|unidades?)\b"
 )
 
 
@@ -34,7 +34,8 @@ def dimensions(value):
         elif unit in {"ml", "cc", "mililitro", "mililitros"}:
             kind, scale = "volume", 1
         else:
-            kind, scale = "count:" + unit.rstrip("s"), 1
+            kind = "count:" + ("capsula" if unit.startswith("cap") else unit.rstrip("s"))
+            scale = 1
         result.setdefault(kind, set()).add(quantity * scale)
     return result
 

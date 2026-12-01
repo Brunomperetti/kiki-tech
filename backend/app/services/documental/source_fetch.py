@@ -30,10 +30,11 @@ ROBOT_AGENT = "KIKI-Catalog-Research"
 class SourceFetchError(ValueError):
     """Safe HTTP outcome: no response body, URL credentials or raw exception."""
 
-    def __init__(self, status, *, request_count, message=None):
+    def __init__(self, status, *, request_count, message=None, retry_after=None):
         self.code = f"SOURCE_HTTP_{int(status)}"
         self.retryable = status in {408, 429, 500, 502, 503, 504}
         self.request_count = request_count
+        self.retry_after = str(retry_after or "")[:200]
         super().__init__(message or (
             "El fabricante no entregó la página HTML pública. "
             "No se siguen redirecciones ni se eluden restricciones."
@@ -153,6 +154,7 @@ class Result:
     remote_ip: str
     encoding: str = "identity"
     robots_tag: str = ""
+    retry_after: str = ""
 
 
 class HTTPSFetcher:
@@ -181,7 +183,7 @@ class HTTPSFetcher:
             )
             result = connection.getresponse()
             if result.status != 200:
-                return Result(result.status, "", b"", remote)
+                return Result(result.status, "", b"", remote, retry_after=result.getheader("Retry-After", "")[:200])
             declared = result.getheader("Content-Length")
             if declared and (not declared.isdigit() or int(declared) > byte_limit):
                 raise ValueError("La fuente supera el límite máximo permitido.")
@@ -223,7 +225,7 @@ def fetch_html(url, configured_hosts, *, resolver=None, transport=None, max_byte
             "No se pudo consultar robots.txt por HTTPS. No se accedió al producto.",
         ) from None
     if robots.status != 200:
-        raise SourceFetchError(robots.status, request_count=1, message="No se pudo verificar robots.txt; la fuente no se descargó.")
+        raise SourceFetchError(robots.status, request_count=1, retry_after=robots.retry_after, message="No se pudo verificar robots.txt; la fuente no se descargó.")
     if (
         robots.status != 200
         or ipaddress.ip_address(robots.remote_ip) != ipaddress.ip_address(ip)
@@ -262,7 +264,7 @@ def fetch_html(url, configured_hosts, *, resolver=None, transport=None, max_byte
             "Consulta HTTPS al fabricante no disponible; no se archivó contenido.",
         ) from None
     if result.status != 200:
-        raise SourceFetchError(result.status, request_count=2)
+        raise SourceFetchError(result.status, request_count=2, retry_after=result.retry_after)
     if (
         ipaddress.ip_address(result.remote_ip) != ipaddress.ip_address(ip)
         or result.encoding.lower() != "identity"
@@ -307,7 +309,7 @@ def fetch_public_document(url,configured_hosts,**kwargs):
     if mime=="application/json":
         import json
         try:
-            if not isinstance(json.loads(raw),dict): raise ValueError
+            if not isinstance(json.loads(raw),(dict,list)): raise ValueError
         except (ValueError,UnicodeError): raise ValueError("La API pública no devolvió un objeto JSON válido") from None
     return raw,trace
 

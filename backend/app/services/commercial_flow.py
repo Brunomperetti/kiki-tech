@@ -93,7 +93,7 @@ class CommercialFlow:
             code = _processing(row).get("error_code")
             if (row["state"] != "BLOCKED" or row.get("document_id") or
                     row.get("attempts", 0) >= MAX_ATTEMPTS or
-                    code not in {"SOURCE_HTTP_403", "SOURCE_HTTP_404", "SOURCE_HTTP_410", "SOURCE_ROBOTS_BLOCKED", "AMBIGUOUS_SEARCH_RESULTS", "NO_AUTHORIZED_SOURCE"}):
+                    code not in {"SOURCE_HTTP_403", "SOURCE_HTTP_404", "SOURCE_HTTP_410", "SOURCE_ROBOTS_BLOCKED", "AMBIGUOUS_SEARCH_RESULTS", "NO_AUTHORIZED_SOURCE", "SOURCE_COOLDOWN", "SOURCE_DOMAIN_LIMIT"}):
                 continue
             try:
                 check_research_identity(row, sources(self.db))

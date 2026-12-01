@@ -1,3 +1,5 @@
+import { CommercialResearchDiagnostics, type ResearchDiagnostics } from "./CommercialResearchDiagnostics";
+import { CommercialSourceBatchAccess } from "./CommercialSourceBatchAccess";
 import { CommercialDocumentTools } from "./CommercialDocumentTools";
 import {
   CommercialSourceAccess,
@@ -12,6 +14,7 @@ import type { EcommEditableFields } from "../types/ecomm-app";
 
 const root = "/api/ecomm-app/workspace/commercial-flow";
 type Job = {
+  research_diagnostics?: ResearchDiagnostics;
   id: string;
   revision: number;
   background_available: boolean;
@@ -26,6 +29,7 @@ type Card = {
   ecomm_id: string;
   fingerprint: string;
   approved: boolean;
+  approval_changed_fields?: string[] | null;
   workspace_version: number;
   identity: {
     product_name: string;
@@ -481,7 +485,7 @@ export function CommercialThreeStep({
     setPreview(undefined);
     await loadCards(job);
     setMessage(
-      `${result.items.length - failures.length} fichas aprobadas y guardadas.`,
+      `${result.items.length - failures.length} fichas aprobadas y guardadas. ${result.items.filter((r: { values_retained?: boolean }) => r.values_retained).length} conservaron sus valores anteriores, sin cambios comerciales.`,
     );
     if (failures.length)
       setError(
@@ -673,6 +677,7 @@ export function CommercialThreeStep({
           </p>
         )}
       </section>
+      {job && <CommercialResearchDiagnostics data={job.research_diagnostics} />}
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
       <section
@@ -705,7 +710,8 @@ export function CommercialThreeStep({
           </button>
         )}
         <div className="commercial-card-grid">
-          {cards.map((row) => (
+          {job && <CommercialSourceBatchAccess job={job} candidates={cards.flatMap(row => (row.source_access_candidates || []).map(c => ({ ...c, ecomm_id: row.ecomm_id })))} policies={sourcePolicies} csrf={csrf} disabled={busy || disabled || dirty.current} onChanged={() => loadCards(job)} />}
+          {[...cards].sort((a, b) => Number(!!a.blockers.length) - Number(!!b.blockers.length)).map((row) => (
             <article
               className="commercial-card"
               key={row.ecomm_id}
@@ -1318,7 +1324,7 @@ export function CommercialThreeStep({
                 {row.approved
                   ? editing.has(row.ecomm_id)
                     ? "Aprobar cambios"
-                    : "Aprobada y guardada"
+                    : row.approval_changed_fields?.length === 0 ? "Revisada · se conservaron los valores" : "Aprobada y guardada"
                   : "Aprobar ficha"}
               </button>
             </article>

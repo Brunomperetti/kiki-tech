@@ -79,6 +79,6 @@ def install_semantic_originals():
     def chunk(kind,raw):return struct.pack('!I',len(raw))+kind+raw+struct.pack('!I',zlib.crc32(kind+raw)&0xffffffff)
     raster=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!IIBBBBB',320,240,8,2,0,0,0))+chunk(b'IDAT',zlib.compress((b'\0'+b'\x40\x70\x50'*320)*240))+chunk(b'IEND',b'')
     def preview(url,hosts,**_kwargs):
-        if hosts!=HOST or not any(url.startswith(f'https://{HOST}/fotos/{eid}/') for eid in ['9104015','9104016','9104017','9104018']):raise ValueError('Only exact synthetic image candidates are available offline')
+        if HOST not in source_fetch.allowed_hosts(hosts) or not any(url.startswith(f'https://{HOST}/fotos/{eid}/') for eid in ['9104015','9104016','9104017','9104018']):raise ValueError('Only exact synthetic image candidates are available offline')
         return raster,{'content_type':'image/png','sha256':sha256(raster).hexdigest(),'width':320,'height':240,'synthetic':True}
     source_fetch.fetch_preview_image=preview

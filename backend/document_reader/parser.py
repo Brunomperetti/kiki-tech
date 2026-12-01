@@ -546,6 +546,7 @@ def parse(name, mime, encoded, *, web_snapshot=False, product_selector=None):
     from .product_catalog import checked_selector
     checked_selector(product_selector)
     extension = safe_filename(name)
+    extraction_adapter = {"platform": "CUSTOM", "mode": "PASSIVE_LOCAL_DOCUMENT", "platform_is_verified": False}
     if mime != MIMES[extension]:
         raise ValueError("El MIME no corresponde a la extensión permitida.")
     from .hileret_brochure import validate_encoding, matches
@@ -604,11 +605,12 @@ def parse(name, mime, encoded, *, web_snapshot=False, product_selector=None):
                 sections = dict(html.fragments)
         elif extension == ".json":
             data = json.loads(text)
-            if not isinstance(data, dict) or len(data) > 40:
-                raise ValueError("JSON requiere un objeto plano de hasta 40 campos.")
+            if (not isinstance(data, (dict, list)) or len(data) > (100 if product_selector is not None else 40)
+                    or (product_selector is None and not isinstance(data, dict))):
+                raise ValueError("JSON requiere un objeto delimitado dentro de los límites.")
             if product_selector is not None:
                 from .product_catalog import json_product
-                json_values=json_product(data,product_selector)
+                json_values=json_product(data,product_selector,metadata=extraction_adapter)
                 if not json_values: raise ValueError("La API no devolvió un producto explícito único")
                 sections={v[3]:v[4] for v in json_values}
             else:
@@ -832,6 +834,7 @@ def parse(name, mime, encoded, *, web_snapshot=False, product_selector=None):
     product_resources = resources(text, identity["name"]) if web_snapshot and extension == ".html" and identity.get("name") else {}
     return {
         "reader_version": "semantic-product-v2",
+        "extraction_adapter": extraction_adapter,
         "product_resources": product_resources,
         "sections": sections,
         "identity": identity,

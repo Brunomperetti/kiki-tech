@@ -533,6 +533,12 @@ class SourceAccess(Strict):
     terms_url: str = Field(max_length=1000)
     reason: str = Field(min_length=30,max_length=600)
     path_prefixes: list[str] = Field(min_length=1,max_length=10)
+    days: int = Field(default=30, ge=1, le=365)
+    organization: str = Field(default="", max_length=160)
+    source_type: Literal["UNCLASSIFIED", "MANUFACTURER", "DISTRIBUTOR", "SPECIALIST", "OPEN_DATABASE"] = "UNCLASSIFIED"
+    platform: Literal["CUSTOM", "WOOCOMMERCE", "SHOPIFY", "VTEX", "TIENDANUBE", "CATALOGUE"] = "CUSTOM"
+    aliases: list[str] = Field(default_factory=list, max_length=8)
+    request_limit: int = Field(default=20, ge=1, le=200)
     confirm: Literal[True]
 
 
@@ -559,7 +565,7 @@ def source_access(job_id: UUID, body: SourceAccess, db: Session=Depends(get_db),
         if not is_asset and not is_registered and not any(c['url']==body.candidate_url and not c.get('identity_blockers') for c in search_references(row)):
             raise ValueError('Seleccioná una referencia candidata de este producto')
         host=urlsplit(body.candidate_url).hostname
-        policy=decide(db,session,host=host,expected_version=body.expected_policy_version,decision=body.decision,terms_url=body.terms_url,reason=body.reason,path_prefixes=body.path_prefixes)
+        policy=decide(db,session,host=host,expected_version=body.expected_policy_version,decision=body.decision,terms_url=body.terms_url,reason=body.reason,path_prefixes=body.path_prefixes,days=body.days,**body.model_dump(include={"organization", "source_type", "platform", "aliases", "request_limit"}, exclude_unset=True))
         if body.decision=='REVOKED' or is_asset:
             return {'policy':policy,'job':flow.detail(str(job_id)),'facts_approved':0,'media_rights_granted':False}
         from app.services.documental.source_access import permit
@@ -576,6 +582,74 @@ def source_access(job_id: UUID, body: SourceAccess, db: Session=Depends(get_db),
         resumed=flow.control(str(job_id),updated['revision'],'resume')
         return {'policy':policy,'job':resumed,'facts_approved':0,'media_rights_granted':False}
     return execute(db,operation)
+
+
+class SourceAccessBatch(Strict):
+    reviews: list[SourceAccess] = Field(min_length=1, max_length=20)
+    confirm: Literal[True]
+
+
+@router.get("/{job_id}/source-inventory")
+def source_inventory(job_id: UUID, offset: int = 0, db: Session = Depends(get_db), session=Depends(require_session)):
+    def operation():
+        CommercialFlow(db, session).job(str(job_id))
+        if not 0 <= offset <= 1000:
+            raise ValueError("Página de fuentes inválida")
+        from app.services.documental.source_access import registry
+        _, policies = registry(db)
+        from app.services.documental.source_fetch import allowed_hosts
+        from app.database.models import CatalogSnapshot
+        from sqlalchemy import select
+        operational = {p["host"]: p for payload in db.scalars(select(CatalogSnapshot.payload).where(CatalogSnapshot.source.startswith("DSAU:"))) for p in payload}
+        known = {p["host"] for p in policies}
+        for host in sorted(allowed_hosts(CommercialFlow(db, session).service.queue.base_hosts) - known):
+            policies.append({"host": host, "version": 0, "state": "CONFIGURED", "organization": "Configuración existente; términos no revisados en este registro", "expires_at": "Vigencia gestionada por configuración", "method": "PUBLIC_HTTPS", "path_prefixes": ["/"], "request_limit": 20, "last_result": operational.get(host, {}).get("last_result"), "official_source_verified": False, "media_rights_granted": False})
+        return {"total": len(policies), "offset": offset, "limit": 50, "items": policies[offset:offset + 50], "media_rights_granted": False}
+    return execute(db, operation)
+
+
+@router.post("/{job_id}/source-access/batch")
+def source_access_batch(job_id: UUID, body: SourceAccessBatch, db: Session = Depends(get_db), session=Depends(require_operator)):
+    def operation():
+        from urllib.parse import urlsplit
+        from app.services.documental.source_access import decide_many
+        from app.services.documental.commercial_secondary import search_references
+        flow = CommercialFlow(db, session)
+        job = flow.service._job(str(job_id), locked=True)
+        flow.job(str(job_id))
+        if job.state == "CANCELLED" or any(r["state"] == "RUNNING" for r in job.items):
+            raise ValueError("Esperá el paso activo antes de revisar políticas")
+        decisions = []
+        for review in body.reviews:
+            if review.expected_job_revision != job.revision:
+                raise ValueError("El lote cambió; revisá sus fuentes")
+            row = next((r for r in job.items if r["ecomm_id"] == review.ecomm_id), None)
+            refs = search_references(row) if row else []
+            refs += (row or {}).get("automation", {}).get("access_pending_references", [])
+            belongs = any(r["url"] == review.candidate_url for r in refs)
+            if row and not belongs:
+                from app.services.documental.storage import Document
+                from sqlalchemy import select
+                belongs = bool(db.scalar(select(Document.id).where(
+                    Document.body["associated_ecomm_id"].as_string() == review.ecomm_id,
+                    Document.body["source"]["reference_url"].as_string() == review.candidate_url,
+                    Document.body["source"]["review_state"].as_string().in_(["PENDING", "REVIEWED"])).limit(1)))
+            if row and not belongs:
+                from app.services.commercial_enrichment_operations import media_context
+                belongs = any(c.get("url") == review.candidate_url and c.get("document_id") for c in media_context(flow, str(job_id), review.ecomm_id)["candidates"])
+            if not belongs:
+                raise ValueError("El dominio debe proceder de referencias del lote")
+            decisions.append({"host": urlsplit(review.candidate_url).hostname, "decision": review.decision,
+                "expected_version": review.expected_policy_version,
+                **review.model_dump(include={"decision", "terms_url", "reason", "path_prefixes", "days", "organization", "source_type", "platform", "aliases", "request_limit"}, exclude_unset=True)})
+        policies = decide_many(db, session, decisions)
+        from app.services.documental.source_access import effective_hosts
+        flow.service.queue.hosts = effective_hosts(db, flow.service.queue.base_hosts)
+        flow.service._advance_source(str(job_id))
+        current = flow.detail(str(job_id))
+        result = flow.control(str(job_id), current["revision"], "resume")
+        return {"policies": policies, "job": result, "facts_approved": 0, "media_rights_granted": False, "network_requests": 0}
+    return execute(db, operation)
 
 
 class CommercialDocumentAction(Strict):

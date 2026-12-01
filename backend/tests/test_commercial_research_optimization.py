@@ -135,7 +135,7 @@ def test_unapproved_domain_is_actionable_without_wasting_a_search(engine):
         job = flow.create(str(uuid4()), [IDENT])
         row = job["items"][0]
         assert (
-            row["state"] == "BLOCKED"
+            row["state"] == "PENDING"
             and job["search_requests"] == 0
             and not search.calls
         )
@@ -149,7 +149,8 @@ def test_two_known_references_need_selection_and_capture_keeps_selected_id(engin
         reference(db, SECOND)
         flow = CatalogAutomation(db, USER, Search(), HOST, network_enabled=True)
         job = flow.create(str(uuid4()), [IDENT])
-        assert job["items"][0]["processing"]["error_code"] == "AMBIGUOUS_SEARCH_RESULTS"
+        assert job["items"][0]["state"] == "PENDING"
+        assert job["items"][0]["url"] == FIRST
         selected = flow.select_source(
             job["id"],
             job["revision"],
@@ -180,7 +181,7 @@ def test_stages_reserve_each_request_and_keep_internal_hints_separate(
                     {
                         "url": FIRST,
                         "source_kind": "OFFICIAL_CANDIDATE",
-                        "title": "Referencia del fabricante",
+                        "title": "Mix Ensaladas y Sopas 250 g",
                     }
                 ]
             }
@@ -337,7 +338,7 @@ def test_old_blocked_job_recovers_a_new_reference_without_search_or_limit_reset(
         assert resumed["items"][0]["attempts"] == spent
         run, http = importer()
         final = flow.step(job["id"], resumed["revision"], explicit_importer=run)
-        assert final["items"][0]["document_id"] == ref.id and len(search.calls) == 1
+        assert final["items"][0]["document_id"] == ref.id and len(search.calls) == 4
         assert final["items"][0]["processing"]["phase"] == "EXTRACTED"
         assert final["items"][0]["processing"]["candidate_count"] > 0
         assert len(http.requests) == 2 and final["items"][0]["attempts"] == spent + 1

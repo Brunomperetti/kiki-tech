@@ -176,15 +176,17 @@ def pdf_product(pages, selector):
     return matches[0] if matches else None
 
 
-def json_product(payload, selector=None):
+def json_product(payload, selector=None, metadata=None):
     from .product_structured import commercial_sentences
 
     checked_selector(selector)
-    root = payload.get("data", payload) if isinstance(payload, dict) else None
-    if isinstance(root, dict):
-        root = root.get("product", root)
-    if not isinstance(root, dict) or not isinstance(root.get("name"), str):
+    from .product_adapters import adapt
+    adapted = adapt(payload, selector)
+    if not adapted:
         return None
+    root, locations = adapted["product"], adapted["locations"]
+    if metadata is not None:
+        metadata.update(platform=adapted["platform"], mode="PASSIVE_PRODUCT_JSON", platform_is_verified=False)
     values = []
     for key, label in [
         ("name", "Nombre"),
@@ -201,7 +203,7 @@ def json_product(payload, selector=None):
         if isinstance(value, dict):
             value = value.get("name")
         if isinstance(value, str) and 0 < len(value) <= 750:
-            loc = "json/product/" + key
+            loc = locations.get(key, "json/product/" + key)
             values.append((label, value, None, loc, label + ": " + value))
     description = commercial_sentences(root.get("description"))
     if description:
@@ -210,7 +212,7 @@ def json_product(payload, selector=None):
                 "descripción del producto",
                 description,
                 None,
-                "json/product/description",
+                locations.get("description", "json/product/description"),
                 description,
             )
         )

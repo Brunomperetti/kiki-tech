@@ -13,6 +13,11 @@ export type SourcePolicy = {
   state: string;
   expires_at: string;
   path_prefixes: string[];
+  organization?: string;
+  source_type?: string;
+  platform?: string;
+  aliases?: string[];
+  request_limit?: number;
 };
 export type SourceReference = { url: string; title: string; snippet?: string };
 export function CommercialSourceAccess({

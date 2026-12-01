@@ -191,6 +191,10 @@ class Research:
                 from app.services.ecomm_api_product_workspace_service import _gtin_check_digit_valid
                 if _gtin_check_digit_valid(str(expected)) and _gtin_check_digit_valid(str(actual)) and str(expected).zfill(14)==str(actual).zfill(14):
                     continue
+            if key == "presentation" and expected and actual:
+                from document_reader.product_measures import relation
+                if relation(expected, actual) == "EQUIVALENT":
+                    continue
             if expected and (
                 not actual
                 or str(expected).strip().casefold() != str(actual).strip().casefold()
@@ -198,9 +202,11 @@ class Research:
                 issues.append(
                     f"{label} incompatible o ausente: referencia «{expected}» / documento «{actual or 'sin datos'}»."
                 )
+        from document_reader.product_measures import relation
         if (
             reference.get("editorial_presentation")
             and reference["editorial_presentation"] != reference["presentation"]
+            and relation(reference["editorial_presentation"], reference["presentation"]) != "EQUIVALENT"
         ):
             issues.append(
                 "La presentación editorial KIKI difiere de la captura Ecomm-App."

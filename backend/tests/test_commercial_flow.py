@@ -131,7 +131,7 @@ def test_recover_reference_pauses_existing_background_authorization_until_resume
         with pytest.raises(ValueError, match="pausado"):
             flow.step(job["id"], current["revision"])
     assert not runner.tick()
-    assert len(search.calls) == 1 and not http.requests
+    assert len(search.calls) == 4 and not http.requests
     with Session(engine) as db:
         flow = CommercialFlow(db, USER)
         current = flow.detail(job["id"])
@@ -142,7 +142,7 @@ def test_recover_reference_pauses_existing_background_authorization_until_resume
         final = flow.detail(job["id"])
         assert final["items"][0]["document_id"] == ref_id
         assert db.get(Document, ref_id).version == 2
-    assert len(search.calls) == 1 and len(http.requests) == 2
+    assert len(search.calls) == 4 and len(http.requests) == 2
 
 
 def test_manual_only_job_never_runs_in_background_and_stale_revision_rejected(

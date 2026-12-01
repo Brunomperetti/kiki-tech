@@ -285,10 +285,7 @@ class CatalogAutomation:
                     internal = research_context(self.db, ident, catalog[ident], cached)
                 row["automation"]["internal_context"] = internal
                 if len(usable) > 1:
-                    raise PipelineError(
-                        "AMBIGUOUS_CACHED_SOURCES",
-                        "Existen varios originales vigentes; elegí y contrastá sus fuentes manualmente.",
-                    )
+                    row["automation"]["additional_cached_originals"] = [d.id for d, _, _ in usable[1:]]
                 if usable:
                     doc, row["url"], receipt = usable[0]
                     row["document_id"] = doc.id
@@ -351,15 +348,12 @@ class CatalogAutomation:
                     if len(permitted) == 1:
                         row["url"] = permitted[0]["url"]
                         row["next_action"] = "CAPTURE_REGISTERED_REFERENCE"
+                    elif permitted:
+                        row["url"] = permitted[0]["url"]
+                        row["next_action"] = "CAPTURE_REGISTERED_REFERENCE"
                     else:
-                        raise PipelineError(
-                            "AMBIGUOUS_SEARCH_RESULTS"
-                            if permitted
-                            else "NO_AUTHORIZED_SOURCE",
-                            "Elegí una referencia existente"
-                            if permitted
-                            else "Hay referencias internas; falta autorizar su dominio. No se gastaron búsquedas externas.",
-                        )
+                        row["automation"]["access_pending_references"] = candidates
+                        row["next_action"] = "SEARCH_ALTERNATIVES"
 
             except PipelineError as error:
                 row.update(
@@ -415,67 +409,62 @@ class CatalogAutomation:
         return self.detail(job.id)
 
     def _resolve(self, ident, ecomm_id, token):
-        try:
-            return self._search_round(ident, ecomm_id, token, "EAN_EXACT")
-        except PipelineError as error:
-            if error.code != "NO_AUTHORIZED_SOURCE":
-                raise
+        """Progressive discovery, under the existing durable batch/day quota.
+
+        An empty/irrelevant or unpermitted exact-code search does not establish
+        that no documentation exists. Never repeat an already completed stage.
+        """
+        last = None
+        for _ in range(4):
             job = self._job(ident)
             row = next(r for r in job.items if r["ecomm_id"] == ecomm_id)
-            hints = row["automation"].get("internal_context", {}).get("hints", {})
-            if not any(hints.values()):
-                candidates = (row["automation"].get("search") or {}).get("results", [])
-                credible = [
-                    c
-                    for c in candidates
-                    if c.get("score", 0) >= 60
-                    and not c.get("identity_blockers")
-                    and c.get("title")
-                ]
-                if not credible:
+            metadata = row["automation"]
+            history = [*metadata.get("search_history", []), metadata.get("search") or {}]
+            attempted = {r.get("search_stage") for r in history}
+            context = metadata.get("internal_context", {})
+            hints = context.get("hints", {})
+            if "EAN_EXACT" not in attempted:
+                stage = "EAN_EXACT"
+            elif (any(hints.values()) or context.get("secondary_brand_discovery")) and "MANUFACTURER_PRODUCT" not in attempted:
+                stage = "MANUFACTURER_PRODUCT"
+            elif "EAN_NAME" not in attempted and row["expected_identity_v2"].get("gtin") and any(c.get("score", 0) >= 15 for c in (metadata.get("search") or {}).get("results", [])):
+                stage = "EAN_NAME"
+            elif "NOMINAL_PRODUCT" not in attempted:
+                stage = "NOMINAL_PRODUCT"
+            elif "MANUFACTURER_PRODUCT" not in attempted:
+                stage = "MANUFACTURER_PRODUCT"
+            elif "SPECIALIST_PRODUCT" not in attempted:
+                stage = "SPECIALIST_PRODUCT"
+            else:
+                break
+            try:
+                return self._search_round(ident, ecomm_id, token, stage)
+            except PipelineError as error:
+                last = error
+                if error.code not in {"NO_AUTHORIZED_SOURCE", "AMBIGUOUS_SEARCH_RESULTS", "MISSING_SEARCH_IDENTITY"}:
                     raise
-                from .commercial_secondary import secondary_brand
-                simple = row["automation"].get("commercial_flow", {}).get("simple")
-                identity = row.get("expected_identity_v2", {})
-                brand = secondary_brand(identity, credible) if simple else None
-                # A brand-specific follow-up uses only the existing budget.
-                # _search_round reserves first queries for other batch rows.
-                if brand:
-                    if row["automation"]["search_requests"] >= row["automation"]["search_limit"]:
-                        raise
-                    hint_title = brand["value"]
-                elif len(credible) != 1:
-                    # Several conflicting leads are not proof of identity.
-                    # Continue only with a corroborated phrase in titles.
-                    from .commercial_secondary import matching_references
-                    matches = matching_references(identity, credible)
-                    if len({host for host, _, _ in matches}) < 2:
-                        raise
-                    common = set(matches[0][1]).intersection(*(set(words) for _, words, _ in matches[1:]))
-                    common = [word for word in matches[0][1] if word in common and len(word) >= 3]
-                    if not common:
-                        raise
-                    hint_title = " ".join(dict.fromkeys(common))
-                else:
-                    hint_title = credible[0]["title"]
+                # Missing public identity cannot be repaired by paying for
+                # the same generic query in another stage.
+                if error.code == "MISSING_SEARCH_IDENTITY":
+                    raise
                 job = self._job(ident, locked=True)
                 rows = deepcopy(job.items)
                 current = next(r for r in rows if r["ecomm_id"] == ecomm_id)
-                current["automation"].setdefault("internal_context", {})[
-                    "search_reference_title"
-                ] = hint_title[:300]
-                if brand:
-                    current["automation"]["internal_context"]["secondary_brand_discovery"] = brand["value"]
-                self.queue._update(
-                    job, rows, "SECONDARY_IDENTITY_HINT_RECORDED_NOT_VERIFIED"
-                )
-            try:
-                return self._search_round(ident, ecomm_id, token, "MANUFACTURER_PRODUCT")
-            except PipelineError as followup:
-                if row["automation"].get("commercial_flow", {}).get("simple") and followup.code in {"SEARCH_BUDGET_EXHAUSTED", "GLOBAL_SEARCH_DAILY_BUDGET", "SEARCH_UNAVAILABLE"}:
-                    # The first search remains available as a partial result.
+                from .commercial_secondary import secondary_brand
+                references = (current["automation"].get("search") or {}).get("results", [])
+                previous_urls = {c["url"] for h in current["automation"].get("search_history", []) for c in h.get("results", [])}
+                failed_urls = set(current["automation"].get("attempted_sources", []))
+                useful_urls = {c["url"] for c in references if c.get("score", 0) >= 20 and not c.get("identity_blockers") and c["url"] not in failed_urls}
+                if useful_urls and useful_urls <= previous_urls:
+                    self.db.rollback()
                     raise error
-                raise
+                brand = secondary_brand(current["expected_identity_v2"], references)
+                if brand:
+                    current["automation"].setdefault("internal_context", {})["secondary_brand_discovery"] = brand["value"]
+                    self.queue._update(job, rows, "UNVERIFIED_BRAND_DISCOVERY_HINT")
+                else:
+                    self.db.rollback()
+        raise last or PipelineError("NO_AUTHORIZED_SOURCE", "Investigación completada sin fuente suficiente; se conservan las referencias y sus límites")
 
     def _search_round(self, ident, ecomm_id, token, stage):
         self._before_network()
@@ -599,16 +588,20 @@ class CatalogAutomation:
                 target(clean["url"], self.queue.hosts)
                 from .source_access import permit
                 permit(self.db,clean["url"],self.queue.base_hosts)
+                clean["domain_authorized"] = True
                 if clean["source_kind"] == "SECONDARY" and clean.get("score",0)>=20:
                     clean["access_authorized"] = True
                 if (
                     (clean["source_kind"] == "OFFICIAL_CANDIDATE" or clean.get("access_authorized"))
+                    and clean.get("score", 0) >= 20
                     and not clean["identity_blockers"]
                 ):
                     authorized.append(clean)
-            except (ValueError, TypeError):
+            except (ValueError, TypeError) as access_error:
+                clean["domain_authorized"] = False
+                clean["access_blocker"] = str(access_error)[:200]
                 if clean.get("score",0)>=15:
-                    clean["access_review_required"] = True
+                    clean["access_review_required"] = "esperar" not in str(access_error)
         authorized = list({row["url"]: row for row in authorized}.values())
         job = self._job(ident, locked=True)
         rows = deepcopy(job.items)
@@ -619,8 +612,8 @@ class CatalogAutomation:
         previous = row["automation"].get("search") or {}
         row["automation"]["search_history"] = [
             *(row["automation"].get("search_history") or []),
-            *([previous] if previous.get("results") else []),
-        ][-2:]
+            *([previous] if previous else []),
+        ][-7:]
         row["automation"]["search"] = {
             "search_stage": stage,
             "hint_fingerprint": digest(identity.get("research_context", {})),
@@ -628,7 +621,8 @@ class CatalogAutomation:
             "provider": str(result.get("provider") or "CONFIGURED")[:30],
             "results": candidates,
             "official_verified": False,
-            "cost_known": False,
+            "cost_known": result.get("cost_known") is True,
+            "usage": result.get("usage", {}) if cached is None else {},
         }
         if (
             len(json.dumps(row["automation"], ensure_ascii=False).encode())
@@ -639,15 +633,18 @@ class CatalogAutomation:
                 "Las referencias exceden el límite de metadatos.",
             )
         from .research_strategy import source_priority
+        attempted_urls = set(row["automation"].get("attempted_sources", []))
+        authorized = [c for c in authorized if c["url"] not in attempted_urls]
         authorized.sort(key=lambda c: (source_priority(c),-c.get("score", 0),c["url"]))
         # Several independently matching pages may be investigated; selecting a
         # retrieval candidate never verifies its official status or its claims.
         strong = [c for c in authorized if c.get("score", 0) >= 60]
-        if len(authorized) == 1 or strong:
-            row["url"] = (strong or authorized)[0]["url"]
+        retrievable = strong or [c for c in authorized if c.get("identity_state") == "STRONG_CANDIDATE"]
+        if len(authorized) == 1 or retrievable:
+            row["url"] = (retrievable or authorized)[0]["url"]
             row["automation"]["phase"] = "SOURCE_SELECTED_PENDING_REVIEW"
         self.queue._update(job, rows, "SEARCH_CANDIDATES_RECORDED")
-        if len(authorized) != 1 and not strong:
+        if len(authorized) != 1 and not retrievable:
             raise PipelineError(
                 "AMBIGUOUS_SEARCH_RESULTS" if authorized else "NO_AUTHORIZED_SOURCE",
                 "Hay varias fuentes candidatas; requieren selección humana."
@@ -756,7 +753,19 @@ class CatalogAutomation:
 
         def guarded_importer(*args, **kwargs):
             self._before_network()
-            return explicit_importer(*args, **kwargs)
+            from .source_access import reserve, note_result
+            url = kwargs["reference_url"]
+            reserve(self.db, url, self.queue.base_hosts, self.session.id)
+            try:
+                result = explicit_importer(*args, **kwargs)
+            except Exception as error:
+                self.db.rollback()
+                from .source_intake_pipeline import safe_failure
+                note_result(self.db, url, safe_failure(error).code, getattr(error, "retry_after", None))
+                raise
+            document = next((d for d in result.get("documents", []) if d.get("id") == result.get("incorporated_document_id")), {})
+            note_result(self.db, url, "HTTP_200_ORIGINAL_ARCHIVED", platform_hint=document.get("extraction_adapter", {}).get("platform"))
+            return result
 
         self.queue.step(
             ident,
@@ -764,8 +773,48 @@ class CatalogAutomation:
             explicit_importer=guarded_importer,
             source_resolver=self._resolve,
         )
+        self._advance_source(ident)
         self._proposals(ident)
         return self.detail(ident)
+
+    def _advance_source(self, ident):
+        """Move forward after a definite failure; never retry an uncertain call."""
+        from .source_intake_queue import MAX_ATTEMPTS
+        from .source_access import permit
+        from .commercial_secondary import search_references
+        job = self._job(ident, locked=True)
+        rows, changed = deepcopy(job.items), False
+        for row in rows:
+            code = (row.get("processing") or {}).get("error_code")
+            if (row["state"] != "BLOCKED" or row.get("document_id") or row.get("automation", {}).get("contrasted_originals") or row["attempts"] >= MAX_ATTEMPTS
+                    or code not in {"SOURCE_HTTP_403", "SOURCE_HTTP_404", "SOURCE_HTTP_410", "SOURCE_HTTP_429", "SOURCE_COOLDOWN", "SOURCE_DOMAIN_LIMIT", "SOURCE_DNS_BLOCKED", "SOURCE_TLS_BLOCKED", "SOURCE_UNAVAILABLE", "SOURCE_NETWORK", "SOURCE_ROBOTS_BLOCKED", "SOURCE_REVIEW_REQUIRED", "DOCUMENT_NOT_EXTRACTABLE", "NO_AUTHORIZED_SOURCE", "AMBIGUOUS_SEARCH_RESULTS"}):
+                continue
+            metadata = row["automation"]
+            attempted = list(metadata.get("attempted_sources", []))
+            if row.get("url") and row["url"] not in attempted:
+                attempted.append(row["url"])
+            metadata["attempted_sources"] = attempted[-10:]
+            metadata["source_failures"] = [*metadata.get("source_failures", []), {"url": row.get("url"), "error_code": code, "at": now().isoformat()}][-10:]
+            candidates = [*metadata.get("internal_context", {}).get("references", []), *search_references(row)]
+            selected = None
+            for ref in candidates:
+                if ref["url"] in attempted or ref.get("identity_blockers"):
+                    continue
+                try:
+                    permit(self.db, ref["url"], self.queue.base_hosts)
+                except ValueError:
+                    continue
+                selected = ref["url"]
+                break
+            stages = {r.get("search_stage") for r in [*metadata.get("search_history", []), metadata.get("search") or {}]}
+            if selected or (len(stages - {None}) < 4 and row.get("url")):
+                row.update(url=selected or "", state="PENDING", error=None, next_action="RESEARCH_ALTERNATIVE")
+                row["processing"] = {**_processing(row), "phase": "PENDING", "error_code": None, "retryable": False}
+                changed = True
+        if changed:
+            self.queue._update(job, rows, "RESEARCH_CONTINUED_INDEPENDENTLY")
+        else:
+            self.db.rollback()
 
     def revisit_references(self, ident, revision, eid, selected_url=None, *, allow_completed=False):
         """Local recovery of an older blocked job; preserve all spent limits."""
@@ -925,7 +974,7 @@ class CatalogAutomation:
     def detail(self, ident):
         return self._decorate(self.queue._serialize(self._job(ident)))
 
-    def _decorate(self, report):
+    def _decorate(self, report, *, include_research=True):
         report["mode"] = "CATALOG_AUTOMATION_EXISTING_DOCUMENTARY_QUEUE"
         report["search_requests"] = sum(
             (r.get("automation") or {}).get("search_requests", 0)
@@ -946,6 +995,9 @@ class CatalogAutomation:
                 row["public_state"] = "PROPOSAL_REVIEW_REQUIRED"
             elif phase == "HUMAN_EVIDENCE_REVIEW":
                 row["public_state"] = "EVIDENCE_REVIEW_REQUIRED"
+        if include_research:
+            from .research_diagnostics import summarize
+            report["research_diagnostics"] = summarize(self.db, self._job(report["id"]).items)
         return report
 
     def listing(self):
@@ -987,7 +1039,7 @@ class CatalogAutomation:
             else {}
         )
         return {
-            "items": [self._decorate(_summary(job, versions)) for job in jobs],
+            "items": [self._decorate(_summary(job, versions), include_research=False) for job in jobs],
             "external_writes_enabled": False,
             "paid_ai_enabled": False,
         }

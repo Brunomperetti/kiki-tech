@@ -35,7 +35,7 @@ class Search:
                 {
                     "url": FIRST,
                     "source_kind": "OFFICIAL_CANDIDATE",
-                    "title": "Referencia FICTICIA",
+                    "title": "Mix Ensaladas y Sopas 250 g",
                     "snippet": "No acredita hechos",
                     "official_verified": False,
                 }
@@ -117,7 +117,7 @@ def test_one_action_searches_archives_original_extracts_pending_with_correct_pro
                 {"url": FIRST, "source_kind": "OFFICIAL_CANDIDATE"},
                 {"url": SECOND, "source_kind": "OFFICIAL_CANDIDATE"},
             ],
-            "AMBIGUOUS_SEARCH_RESULTS",
+            "NO_AUTHORIZED_SOURCE",
         ),
         ([], "NO_AUTHORIZED_SOURCE"),
     ],
@@ -136,18 +136,10 @@ def test_ambiguous_or_secondary_search_results_are_exceptions_not_downloads(
         row = result["items"][0]
         assert row["state"] == "BLOCKED"
         assert row["processing"]["error_code"] == code
-        assert row["automation"]["search"]["results"] == [
-            {
-                "url": r["url"],
-                "title": "",
-                "snippet": "",
-                "source_kind": r["source_kind"],
-                "official_verified": False,
-                "evidence_approved": False,
-                "score": 0, "identity_signals": [], "identity_blockers": [], "score_is_identity_proof": False,
-            }
-            for r in results
-        ]
+        found = row["automation"]["search"]["results"]
+        assert [(r["url"], r["source_kind"]) for r in found] == [(r["url"], r["source_kind"]) for r in results]
+        assert all(not r["official_verified"] and not r["evidence_approved"] and not r["automatic_identity_assignment"] for r in found)
+        assert all(r["score"] == 0 and r["identity_blockers"] for r in found)
         assert row["document_id"] is None
 
 
@@ -228,8 +220,12 @@ def test_changed_identity_and_pack_block_before_search_or_assignment(engine):
         assert search.calls == []
         assert result["items"][0]["processing"]["error_code"] == "API_IDENTITY_CHANGED"
         new = service.create(str(uuid4()), [IDENT])
-        assert new["items"][0]["state"] == "BLOCKED"
-        assert new["items"][0]["processing"]["error_code"] == "PACK_REVIEW_REQUIRED"
+        assert new["items"][0]["state"] == "PENDING"
+        from app.services.documental.source_intake_pipeline import check_identity, PipelineError
+        from app.services.editorial_batches.context import sources
+        persisted = service._job(new["id"]).items[0]
+        with pytest.raises(PipelineError, match="Pack"):
+            check_identity(persisted, sources(db))
 
 
 def test_create_idempotence_selection_limit_and_foreign_queue_guard(engine):

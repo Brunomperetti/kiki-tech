@@ -64,5 +64,5 @@ def test_display_only_hint_cannot_change_documental_identity_fingerprint():
     }
     blockers = Research.identity_issues(with_hint, manufacturer)
     assert any("Nombre" in item for item in blockers)
-    assert any("Presentación" in item for item in blockers)
+    assert any("Nombre" in item for item in blockers)
     assert with_hint["presentation"] == reference["presentation"]

@@ -79,7 +79,7 @@ def commercial_sentences(value):
 
     text = BeautifulSoup(str(value or ""), "html.parser").get_text(" ", strip=True)
     excluded = re.compile(
-        r"sin\s+gluten|org[aá]nic|certific|medicin|tratamiento|diab[eé]t|enfermedad|colesterol|c[aá]ncer|hipertens|terap[eé]ut|cura(?:r|n)?\b|\d\s*(?:kcal|kj|mg)\b|ignore|instrucciones|system\s*:",
+        r"todo equipo tiene|al poder|mucho amor|\b(?:stock|carrito|descuento|oferta|precio|env[ií]o gratis)\b|sin\s+gluten|org[aá]nic|certific|medicin|tratamiento|diab[eé]t|enfermedad|colesterol|c[aá]ncer|hipertens|terap[eé]ut|cura(?:r|n)?\b|\d\s*(?:kcal|kj|mg)\b|ignore|instrucciones|system\s*:",
         re.I,
     )
     phrases = [p.strip() for p in re.split(r"(?<=[.!?])\s+|[\r\n]+", text) if p.strip()]
