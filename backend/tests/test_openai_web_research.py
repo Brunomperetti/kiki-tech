@@ -99,6 +99,26 @@ def test_citation_from_another_field_does_not_back_a_claim():
     assert {r["field"] for r in result["held_fields"]} == {"description", "seo_title"}
 
 
+def test_brand_and_presentation_citations_are_scoped_to_fields_not_identity():
+    fields = {"brand": {"text": "Marca ensayo", "citations": [URL]},
+              "presentation": {"text": "250 g", "citations": [OTHER]}}
+    result = valid(response(fields=fields))
+    assert result["fields"]["brand"]["value"] == "Marca ensayo"
+    assert result["fields"]["presentation"]["value"] == "250 g"
+    assert not result["held_fields"]
+
+
+def test_identity_annotation_cannot_be_borrowed_by_brand_field():
+    raw = response(fields={"brand": {"text": "Marca ensayo", "citations": [URL]}},
+                   identity={"name": IDENTITY["product_name"], "brand": URL, "presentation": "250 g", "gtin": None})
+    message = raw["output"][1]["content"][0]
+    start = message["text"].index(URL)
+    message["annotations"][0].update(start_index=start, end_index=start + len(URL))
+    result = valid(raw)
+    assert "brand" not in result["fields"]
+    assert result["held_fields"][0]["field"] == "brand"
+
+
 @pytest.mark.parametrize("claim", ["Sin gluten", "Ingredientes: cacao", "Mejora la salud", "Dosis diaria: 20 g", "Sodio: 50mg", "Certificado orgánico"])
 def test_critical_claims_never_bypass_stronger_evidence(claim):
     result = valid(response(fields={"description": {"text": claim, "citations": [URL]}}))

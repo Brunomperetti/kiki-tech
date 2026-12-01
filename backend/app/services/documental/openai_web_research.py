@@ -106,6 +106,32 @@ def _unique(pairs):
     return result
 
 
+def _object_value_spans(text, offset):
+    """Locate direct JSON member values, not nested or similarly named keys."""
+    decoder = json.JSONDecoder()
+    whitespace = re.compile(r"\s*")
+    pos = whitespace.match(text, offset).end()
+    if text[pos:pos + 1] != "{":
+        raise ValueError("Se esperaba un objeto JSON")
+    pos = whitespace.match(text, pos + 1).end()
+    spans = {}
+    while text[pos:pos + 1] != "}":
+        key, pos = decoder.raw_decode(text, pos)
+        pos = whitespace.match(text, pos).end()
+        if not isinstance(key, str) or text[pos:pos + 1] != ":":
+            raise ValueError("Miembro JSON inválido")
+        start = whitespace.match(text, pos + 1).end()
+        _, end = decoder.raw_decode(text, start)
+        spans[key] = (start, end)
+        pos = whitespace.match(text, end).end()
+        if text[pos:pos + 1] == "}":
+            break
+        if text[pos:pos + 1] != ",":
+            raise ValueError("Separador JSON inválido")
+        pos = whitespace.match(text, pos + 1).end()
+    return spans
+
+
 def validate_response(raw, identity, *, expected_model, max_tool_calls):
     """Require native completed tools AND native annotations, not model URL lists."""
     if not isinstance(raw, dict) or raw.get("status") != "completed" or not isinstance(raw.get("id"), str) or not raw["id"].startswith("resp_"):
@@ -140,6 +166,8 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
         data, end = json.JSONDecoder(object_pairs_hook=_unique).raw_decode(text, offset)
         if len(text[end:].strip()) > 1000 or not isinstance(data, dict) or not isinstance(data.get("fields"), dict) or len(data["fields"]) > 20:
             raise ValueError()
+        root_spans = _object_value_spans(text, offset)
+        field_spans = _object_value_spans(text, root_spans["fields"][0])
     except (ValueError, TypeError):
         raise WebResearchError("OPENAI_INVALID_FIELDS", "La respuesta no conserva el formato comercial esperado") from None
     found = data.get("identity")
@@ -172,14 +200,8 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
             else:
                 # Native annotations must occur in this field's JSON value,
                 # not an unrelated field that happens to mention the same URL.
-                match = re.search(r'"' + re.escape(key) + r'"\s*:\s*', text)
-                scoped = set()
-                if match:
-                    try:
-                        _, field_end = json.JSONDecoder().raw_decode(text, match.end())
-                        scoped = {a["url"] for a in annotations if match.end() <= a["start_index"] and a["end_index"] <= field_end}
-                    except ValueError:
-                        pass
+                field_start, field_end = field_spans[key]
+                scoped = {a["url"] for a in annotations if field_start <= a["start_index"] and a["end_index"] <= field_end}
                 if not set(urls) <= scoped:
                     reason = "La anotación nativa no corresponde a este campo"
         if reason:
