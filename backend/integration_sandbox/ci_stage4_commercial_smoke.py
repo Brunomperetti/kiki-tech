@@ -631,6 +631,39 @@ class Stage4Commercial(unittest.TestCase):
             flow.step(again["id"],again["revision"],explicit_importer=importer)
             self.assertEqual(downloads,[url])
 
+    def test_universal_access_history_group_atomicity_and_quota_cas_pg18(self):
+        from sqlalchemy.orm import Session
+        from sqlalchemy import select
+        from app.database.models import CatalogSnapshot
+        from app.services.documental.source_access import decide_many, reserve, permit, recheck, registry
+        from app.services.documental.source_intake_pipeline import PipelineError
+        host = "manufacturer-test.example.org"
+        with Session(self.engine) as db:
+            decisions = [{"host": value, "expected_version": 0, "decision": "APPROVED", "terms_url": "https://" + value + "/terms/", "reason": "SYNTHETIC PG18 administrative decision, not official or multimedia approval.", "path_prefixes": ["/products/"], "days": 180, "request_limit": 1} for value in [host, "other-test.example.org"]]
+            decide_many(db, self.actor, decisions)
+            pin = permit(db, "https://" + host + "/products/one", "")
+            self.assertTrue(db.scalar(select(CatalogSnapshot.source).where(CatalogSnapshot.source.startswith("DSAH:"))))
+            self.assertFalse(registry(db)[1][0]["media_rights_granted"])
+        barrier = Barrier(2)
+        def worker():
+            with Session(self.engine) as db:
+                barrier.wait(timeout=10)
+                try:
+                    reserve(db, "https://" + host + "/products/one", "", self.actor.id)
+                    return "RESERVED"
+                except PipelineError:
+                    return "LIMIT"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda _: worker(), range(2)))
+        self.assertCountEqual(outcomes, ["RESERVED", "LIMIT"])
+        with Session(self.engine) as db:
+            recheck(db, "https://" + host + "/products/one", "", pin)
+            invalid = [{**decisions[0], "expected_version": 1}, {**decisions[1], "expected_version": 0}]
+            with self.assertRaises(ValueError):
+                decide_many(db, self.actor, invalid)
+            self.assertEqual(registry(db)[1][0]["version"], 1)
+            self.no_editor_writes(db)
+
     def setUp(self):
         if MODE not in {"ci", "local"} or not TARGET:
             raise RuntimeError("Use guarded module entry point; no arbitrary database")
@@ -1330,7 +1363,7 @@ class Stage4Commercial(unittest.TestCase):
                     "results": [
                         {
                             "url": source_url(identity["ecomm_id"]),
-                            "title": "Referencia FICTICIA PG18",
+                            "title": str(identity.get("product_name") or identity.get("name")),
                             "snippet": "No es evidencia aprobada",
                             "source_kind": "OFFICIAL_CANDIDATE",
                             "official_verified": False,
@@ -1500,7 +1533,7 @@ class Stage4Commercial(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             outcomes = list(pool.map(reserve, claims))
         self.assertEqual(
-            sorted(outcomes), ["GLOBAL_SEARCH_DAILY_BUDGET", "NO_AUTHORIZED_SOURCE"]
+            sorted(outcomes), ["GLOBAL_SEARCH_DAILY_BUDGET", "GLOBAL_SEARCH_DAILY_BUDGET"]
         )
         self.assertEqual(len(calls), 1)
         with Session(self.engine) as db:
@@ -1626,6 +1659,7 @@ class Stage4Commercial(unittest.TestCase):
                     "results": [
                         {
                             "url": source_url(identity["ecomm_id"]),
+                            "title": identity["product_name"],
                             "source_kind": "OFFICIAL_CANDIDATE",
                         }
                     ],

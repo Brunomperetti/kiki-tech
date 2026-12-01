@@ -4,7 +4,7 @@ import re
 from urllib.parse import urlsplit
 from sqlalchemy import select
 from app.database.models import EcommApiProductEdit, CatalogSnapshot
-from .storage import Dossier
+from .storage import Dossier, Document
 from .explicit_url_intake import is_url_reference
 
 
@@ -92,76 +92,43 @@ def context(db, eid, source, documents):
     )
     for brand in brands:
         hint("brand", brand, "LINKED_CHANNEL_CAPTURE")
-    return {"hints": hints, "references": references, "automatic_approvals": 0}
+    from .source_access import registry, active
+    from document_reader.product_identity import tokens
+    _, policies = registry(db)
+    brands = {frozenset(tokens(h["value"])) for h in hints["brand"] if tokens(h["value"])}
+    known, aliases = [], []
+    for policy in policies:
+        names = [policy.get("organization", ""), *policy.get("aliases", [])]
+        if active(policy) and any(frozenset(tokens(name)) in brands for name in names if tokens(name)):
+            known.append(policy["host"])
+            aliases.extend(names)
+    # Only source locations are reusable. No claims, originals or approval
+    # decisions are transferred from another variant of the same brand.
+    if brands:
+        declarations = [h["value"] for h in hints["brand"]]
+        stored = db.execute(select(
+            Document.body["source"]["reference_url"].as_string(),
+        ).where(Document.body["source"]["review_state"].as_string() == "REVIEWED",
+                Document.body["identity"]["brand"].as_string().in_(declarations)).limit(20))
+        for (url,) in stored:
+            host = urlsplit(url or "").hostname
+            if host and host not in known:
+                known.append(host)
+    return {"hints": hints, "references": references, "known_source_hosts": known[:8], "brand_aliases": list(dict.fromkeys(aliases))[:12], "automatic_approvals": 0}
 
 
 def score(identity, candidate):
-    from app.services.ecomm_api_product_workspace_service import _gtin_check_digit_valid
-    from app.services.tiendanube_assisted_match_service import variant_conflict
-    from app.services.ecomm_api_channel_evidence import quantity
-
-    text = " ".join(str(candidate.get(k) or "") for k in ("url", "title", "snippet"))
-    expected = {
-        str(identity[k]).zfill(14) for k in ("gtin", "barcode") if identity.get(k)
-    }
-    codes = {
-        c.zfill(14)
-        for c in re.findall(r"(?<!\d)\d{8,14}(?!\d)", text)
-        if _gtin_check_digit_valid(c)
-    }
-    reasons, blockers, points = [], [], 0
-    from document_reader.product_measures import relation
-    if relation(str(identity.get("name") or "")+" "+str(identity.get("presentation") or ""),candidate.get("title") or "")=="CONFLICT":
-        blockers.append("Medida o cantidad comercial incompatible en la fuente candidata")
-    if expected and codes:
-        if codes - expected:
-            blockers.append(
-                "Código GTIN de otra variante en el resultado; no se descarga automáticamente"
-            )
-        if codes & expected:
-            points += 60
-            reasons.append("EAN exacto presente en la referencia")
-    if (
-        variant_conflict(
-            str(identity.get("name") or "")
-            + " "
-            + str(identity.get("presentation") or ""),
-            "",
-            candidate.get("title") or "",
-            "",
-        )
-        or (quantity(candidate.get("title") or "") or 1)
-        != (quantity(str(identity.get("name") or "")) or 1)
-        or re.search(r"\b(?:pack|combo)\b", candidate.get("title") or "", re.I)
-    ):
-        blockers.append("Presentación o cantidad incompatible en el título candidato")
-    for key, weight in (("manufacturer", 20), ("brand", 15)):
-        for hint in identity.get("research_context", {}).get("hints", {}).get(key, []):
-            if hint["value"].casefold() in text.casefold():
-                points += weight
-                reasons.append("Coincidencia de " + key + " declarado")
-                break
-    if identity.get("presentation") and str(identity["presentation"]).casefold() in text.casefold():
-        points += 5
-        reasons.append("Presentación mencionada")
-    from .commercial_enrichment import normalized_words
-    names = normalized_words(identity.get("name") or identity.get("product_name"))
-    matched = names & normalized_words(candidate.get("title"))
-    if names and matched:
-        points += min(20, 5 * len(matched))
-        reasons.append("Términos del producto coincidentes: " + ", ".join(sorted(matched)))
-    return {
-        "score": min(points, 100),
-        "identity_signals": reasons,
-        "identity_blockers": blockers,
-        "score_is_identity_proof": False,
-    }
+    from document_reader.product_identity import compare
+    return compare(identity, candidate)
 
 
 def source_role(identity,candidate):
     """Discovery label only: brand-like hostname is never official verification."""
     from .commercial_secondary import tokens
-    host=(urlsplit(candidate.get("url","")).hostname or "").replace("www.","")
+    try:
+        host=(urlsplit(candidate.get("url","")).hostname or "").replace("www.","")
+    except ValueError:
+        return "PUBLIC_REFERENCE"
     hints=identity.get("research_context",{}).get("hints",{})
     brands=[str(h.get("value", "")) for key in ("brand","manufacturer") for h in hints.get(key,[])]
     if any(all(word in host.replace("-","").replace(".","") for word in tokens(brand) if len(word)>=4) and any(len(word)>=4 for word in tokens(brand)) for brand in brands):

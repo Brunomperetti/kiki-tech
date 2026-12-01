@@ -156,7 +156,7 @@ def test_public_api_json_retains_its_paths_and_never_coerces_numeric_gtin():
         product_selector={"name": "Semillas ensayo", "presentation": "250 g"},
     )
     assert doc["identity"]["ean"] == "0123456789012"
-    assert any(k.startswith("json/product/") for k in doc["sections"])
+    assert any(k.startswith("json/data/product/") for k in doc["sections"])
     data["data"]["product"]["gtin13"] = 123456789012
     doc = parse(
         "producto.json",
@@ -493,7 +493,7 @@ def test_deep_research_preserves_first_original_limits_and_restart(
     from app.services.documental.source_fetch import Result
     from app.services.documental.storage import Document, Dossier
     from sqlalchemy import select
-    from test_documental_manufacturer_batch_intake import SECOND
+    SECOND = "https://" + HOST + "/producto/mix-ensaladas-y-sopas-ficha/"
     from test_documental_source_fetch import PUBLIC_IP
 
     search, http = factory
@@ -802,7 +802,7 @@ def test_recorded_dynamic_source_can_be_authorized_and_revoked_without_fetch_or_
         revoked = source_access(UUID(job["id"]), request, db=db, session=USER)
         assert revoked["policy"]["state"] == "REVOKED" and len(registry(db)[1]) == 1
         assert revoked["facts_approved"] == 0
-    assert not http.requests and len(search.calls) == 1
+    assert not http.requests and len(search.calls) == 2
 
 
 def test_dom_does_not_attach_neighbor_product_attributes_or_descriptions():

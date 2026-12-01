@@ -50,7 +50,7 @@ def identity_pin(row):
     return {key: deepcopy(row.get(key)) for key in IDENTITY_KEYS}
 
 
-def check_identity(item, catalog, *, allow_shared_code=False):
+def check_identity(item, catalog, *, allow_shared_code=False, research_only=False):
     if item.get("identity_schema") != 2 or not item.get("expected_identity_v2"):
         raise PipelineError(
             "LEGACY_IDENTITY_REVIEW_REQUIRED",
@@ -74,13 +74,13 @@ def check_identity(item, catalog, *, allow_shared_code=False):
             "API_CODE_CONFLICT",
             "Barcode y GTIN originales contradictorios; no se procesa la fuente.",
         )
-    if row.get("is_combo") is not False or row.get("parent_is_combo") is True:
+    if not research_only and (row.get("is_combo") is not False or row.get("parent_is_combo") is True):
         raise PipelineError(
             "PACK_REVIEW_REQUIRED",
             "Pack o tipo de venta sin identidad individual inequívoca; requiere revisión.",
         )
     sku = str(row.get("sku") or "").strip().casefold()
-    if (
+    if not research_only and (
         not sku
         or sum(
             str(other.get("sku") or "").strip().casefold() == sku
@@ -118,8 +118,11 @@ def check_identity(item, catalog, *, allow_shared_code=False):
 
 
 def check_research_identity(item,catalog):
-    simple=bool(item.get("automation",{}).get("research_candidates_only") or item.get("automation",{}).get("commercial_flow",{}).get("simple"))
-    return check_identity(item,catalog,allow_shared_code=simple)
+    # Discovery and acquisition cannot authorize an association or a send.
+    # Exact API snapshot/digest and contradictory-code guards still apply.
+    automated = item.get("source_mode") == "AUTOMATED_SEARCH"
+    simple = bool(item.get("automation", {}).get("research_candidates_only") or item.get("automation", {}).get("commercial_flow", {}).get("simple"))
+    return check_identity(item, catalog, allow_shared_code=automated or simple, research_only=automated)
 
 
 def document_for_item(db, item):

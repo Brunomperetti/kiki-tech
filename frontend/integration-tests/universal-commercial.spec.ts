@@ -60,6 +60,13 @@ test("contrastar originales, elegir datos y conservar la ficha desde los tres pa
       authorized_local_processing: true,
     });
   }
+  // Two source references have no document bytes and cannot inflate recovery.
+  const domains = [`pending-${info.project.name}.example.org`, `specialist-${info.project.name}.example.org`];
+  for (const domain of domains) {
+    const evidence = await read(page, workspace + "/evidence");
+    await post(page, workspace + "/documents/import", { kind: "URL", expected_version: evidence.version,
+      reference_url: `https://${domain}/products/mix-${id}`, provenance_note: "SYNTHETIC reference for access policy review, without downloaded bytes.", authorized_local_processing: true });
+  }
   await page.locator("#integration-search").fill(id);
   await page.getByRole("button", { name: "Buscar", exact: true }).click();
   await page.locator(`[data-ecomm-id="${id}"]`).getByRole("checkbox").check();
@@ -76,6 +83,36 @@ test("contrastar originales, elegir datos y conservar la ficha desde los tres pa
   await expect(
     card.getByRole("button", { name: "Aprobar ficha", exact: true }),
   ).toBeEnabled({ timeout: 120000 });
+  const diagnostics = flow.getByTestId("research-diagnostics");
+  await diagnostics.locator("summary").click();
+  const reported = (await read(page, `${root}/${job.id}`)).research_diagnostics;
+  expect(reported.totals.documents_recovered).toBe(3);
+  expect(reported.items[0].state).toBe("CONTRADICTORY");
+  const downloading = page.waitForEvent("download");
+  await diagnostics.getByRole("button", { name: "Exportar diagnóstico de investigación" }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("kiki-investigacion-diagnostico.json");
+  const tools = flow.getByTestId("source-batch-access");
+  await tools.locator("summary").click();
+  for (const domain of domains) {
+    await tools.getByRole("checkbox", { name: domain, exact: true }).check();
+    await tools.getByLabel(`Condiciones revisadas · ${domain}`, { exact: true }).fill(`https://${domain}/terms/`);
+    await tools.getByLabel(`Revisión de acceso · ${domain}`, { exact: true }).fill("SYNTHETIC operator attestation of public access only; no facts or images approved.");
+  }
+  await tools.getByRole("checkbox", { name: "Revisé las condiciones de cada dominio seleccionado. Autorizo sólo lectura pública." }).check();
+  await tools.screenshot({ path: `artifacts/intelligence-policies-${info.project.name}.png` });
+  const approving = page.waitForResponse(r => r.url().endsWith("/source-access/batch") && r.request().method() === "POST");
+  await tools.getByRole("button", { name: "Autorizar 2 dominios y continuar", exact: true }).click();
+  const policyResponse = await approving;
+  expect(policyResponse.status(), await policyResponse.text()).toBe(200);
+  const policies = await policyResponse.json();
+  expect(policies.policies).toHaveLength(2);
+  expect(policies.network_requests).toBe(0);
+  expect(policies.facts_approved).toBe(0);
+  expect(policies.media_rights_granted).toBe(false);
+  await tools.getByRole("button", { name: "Consultar inventario de fuentes" }).click();
+  await expect(tools.getByLabel("Inventario de fuentes")).toContainText(domains[0]);
+  await diagnostics.screenshot({ path: `artifacts/intelligence-research-${info.project.name}.png` });
   const alternatives = card.getByText(
     "Resolver datos diferentes desde esta ficha",
     { exact: true },

@@ -64,6 +64,17 @@ def _eligible_unit(row):
     return len({code for code in codes if code}) <= 1
 
 
+def _eligible_research(row):
+    """A stable API identity may acquire PENDING candidates, even for a combo."""
+    if not row or row.get("identity_blockers"):
+        return False
+    from app.integrations.ecomm_app.api_catalog_browser import valid_variant_id
+    if not valid_variant_id(str(row.get("ecomm_id") or "")):
+        return False
+    codes = [row.get(key) for key in ("barcode", "gtin_raw", "gtin")]
+    return all(c is None or isinstance(c, str) for c in codes) and len({c.zfill(14) for c in codes if c}) <= 1
+
+
 def _reject_duplicate_original(documents, checksum):
     """Same variant/bytes under another URL is review work, not a new source.
 

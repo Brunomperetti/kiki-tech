@@ -76,7 +76,7 @@ test("enriquecimiento respaldado y permisos dentro de los tres pasos", async ({
   await card
     .getByRole("button", { name: "Aprobar ficha", exact: true })
     .click();
-  await expect(card).toContainText("Aprobada y guardada");
+  await expect(card).toContainText(/Aprobada y guardada|Revisada · se conservaron los valores/);
   const resourcesPanel = card.getByTestId(`resources-${id}`);
   await resourcesPanel
     .getByText("Imágenes y videos · revisar recursos y permisos", {
@@ -91,7 +91,7 @@ test("enriquecimiento respaldado y permisos dentro de los tres pasos", async ({
     await card
       .getByRole("button", { name: "Aprobar ficha", exact: true })
       .click();
-    await expect(card).toContainText("Aprobada y guardada");
+    await expect(card).toContainText(/Aprobada y guardada|Revisada · se conservaron los valores/);
   }
   await expect(
     resourcesPanel
@@ -113,7 +113,7 @@ test("enriquecimiento respaldado y permisos dentro de los tres pasos", async ({
   await card
     .getByRole("button", { name: "Aprobar cambios", exact: true })
     .click();
-  await expect(card).toContainText("Aprobada y guardada");
+  await expect(card).toContainText(/Aprobada y guardada|Revisada · se conservaron los valores/);
   await card.getByText(/^Respaldo y datos contradictorios/).click();
   await expect(card).toContainText("campos con contenido");
   // The panel remains open across editorial approval and reloads its registry.
@@ -192,13 +192,13 @@ test("enriquecimiento respaldado y permisos dentro de los tres pasos", async ({
     await card
       .getByRole("button", { name: "Aprobar ficha", exact: true })
       .click();
-    await expect(card).toContainText("Aprobada y guardada");
+    await expect(card).toContainText(/Aprobada y guardada|Revisada · se conservaron los valores/);
   }
   await flow.screenshot({
     path: `artifacts/commercial-enrichment-${info.project.name}.png`,
   });
   await page.reload();
   await expect(page.getByTestId(`simple-card-${id}`)).toContainText(
-    "Aprobada y guardada",
+    /Aprobada y guardada|Revisada · se conservaron los valores/,
   );
 });

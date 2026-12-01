@@ -180,7 +180,9 @@ def import_explicit_url(
         raise ValueError("Describí el origen de esta página (10-600 caracteres).")
     initial = sources(db)
     row = initial.get(ecomm_id)
-    if not _eligible_unit(row):
+    from .manufacturer_batch_intake import _eligible_research
+    eligible = _eligible_research if selection_mode == "AUTOMATED_SEARCH_CANDIDATE" else _eligible_unit
+    if not eligible(row):
         raise ValueError("Variante, SKU o presentación pack no apta para el piloto.")
     baseline = _identity(row)
     current = db.scalar(select(Dossier.version).where(Dossier.ecomm_id == ecomm_id))
@@ -250,7 +252,7 @@ def import_explicit_url(
     db.expire_all()
     latest = sources(db, lock=True)
     if (
-        not _eligible_unit(latest.get(ecomm_id))
+        not eligible(latest.get(ecomm_id))
         or _identity(latest.get(ecomm_id) or {}) != baseline
     ):
         raise ValueError(
@@ -302,6 +304,7 @@ def import_explicit_url(
         ecomm_id, imported, parsed,
         source_retrieval={
             **trace,
+            "source_access_policy": source_access_pin,
             "mode": "ALLOWLISTED_SEARCH_CANDIDATE_URL" if selection_mode == "AUTOMATED_SEARCH_CANDIDATE" else "ALLOWLISTED_EXPLICIT_OPERATOR_URL",
             "selection_mode": selection_mode,
             **({"reference_conversion": {

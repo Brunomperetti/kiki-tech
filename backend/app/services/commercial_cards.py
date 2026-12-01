@@ -4,6 +4,7 @@ Previewing a pending source never approves it. One explicit human card decision
 can review the displayed source/quotes and save selected backed fields atomically.
 """
 
+import re
 from copy import deepcopy
 from urllib.parse import urlsplit
 from types import SimpleNamespace
@@ -96,7 +97,14 @@ def card_proposals(facts, *, enhanced=False):
     distinct_presentation = presentation and tokens(presentation["value"]) != tokens(name["value"])
     if distinct_presentation and not enhanced:
         return proposals, missing
-    title = " ".join(name["value"].split())
+    from .documental.commercial_enrichment import commercial_value, neutral_title, commercial_layout
+    from document_reader.product_structured import commercial_sentences
+    for key in ("details", "characteristics"):
+        if key in proposals:
+            proposals[key]["value"] = commercial_value(proposals[key]["value"])
+            proposals[key]["clauses"] = proposals[key]["value"].splitlines()
+    certified = any(f["field"] in {"certification", "certification_evidence"} and f.get("state") == "APPROVED" for f in facts)
+    title = neutral_title(" ".join(name["value"].split()), certified)
     if title.isupper():
         # Normalize a catalogue's all-capitals text; preserve short
         # identifiers such as DR, XL or a size suffix.
@@ -127,21 +135,25 @@ def card_proposals(facts, *, enhanced=False):
             title_ids.append(presentation["id"])
     lead = title.rstrip(".") + "."
     documentary_description = next((f for f in facts if f["field"] == "product_description"), None)
-    lines, ids = ([documentary_description["value"]], [documentary_description["id"]]) if documentary_description else ([lead],list(title_ids))
+    description_value = commercial_sentences(documentary_description["value"]) if documentary_description else None
+    lines, ids = ([description_value], [documentary_description["id"]]) if description_value else ([lead],list(title_ids))
     if brand and " ".join(tokens(brand["value"])) not in " ".join(tokens(title)):
         lines.append("Marca: " + brand["value"].rstrip(".") + ".")
         ids.append(brand["id"])
     details = proposals.get("details")
     if details:
-        lines.extend(details["value"].splitlines())
+        lines.extend(commercial_value(details["value"]).splitlines())
         ids.extend(details["evidence_ids"])
     if presentation and not any(explicit_presentation(line) == explicit_presentation(presentation["value"]) for line in lines):
         lines.append("Presentación: " + presentation["value"].rstrip(".") + ".")
         ids.append(presentation["id"])
-    lines = list(dict.fromkeys(" ".join(line.split()).rstrip(". ") + "." for line in lines if line.strip()))
+    if re.search(r"\b(?:suelta|suelto)\b", name["value"], re.I):
+        lines.append("Modalidad de venta: suelta.")
+        ids.append(name["id"])
+    lines = commercial_layout(name["value"], list(dict.fromkeys(" ".join(line.split()).rstrip(". ") + "." for line in lines if line.strip())))
     title_clauses = title.split(" · ") if enhanced else [title]
     if enhanced and "seo_keywords" not in proposals:
-        keyword_values = list(dict.fromkeys([name["value"], *([brand["value"]] if brand else []), *([presentation["value"]] if distinct_presentation else [])]))
+        keyword_values = list(dict.fromkeys([neutral_title(name["value"], certified), *([brand["value"]] if brand else []), *([presentation["value"]] if distinct_presentation else [])]))
         keyword_value = ", ".join(keyword_values)
         if len(keyword_value) <= TEXT_LIMITS["seo_keywords"]:
             keyword_ids = [name["id"], *([brand["id"]] if brand else []), *([presentation["id"]] if distinct_presentation else [])]
@@ -367,6 +379,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     tag_suggestion = suggested_tags(fields)
     return {
         "ecomm_id": eid,
+        "approval_changed_fields": (prior_approval or {}).get("changed_fields"),
         "identity": saved["source"],
         "workspace_version": saved["version"],
         "fingerprint": pin,
@@ -446,7 +459,7 @@ def cards(flow, ident):
     config = get_settings()
     from .documental.source_access import registry
     _,access_policies=registry(flow.db)
-    return {"source_access_policies":[{k:p[k] for k in ("host","version","state","expires_at","path_prefixes")} for p in access_policies],"job": flow.detail(ident), "items": items, "copy_available": bool(
+    return {"source_access_policies":[{k:p.get(k) for k in ("host","version","state","expires_at","path_prefixes","organization","source_type","platform","aliases","request_limit")} for p in access_policies],"job": flow.detail(ident), "items": items, "copy_available": bool(
         config.kiki_v2_ai_generation_enabled and config.kiki_ai_enabled and config.kiki_ai_api_key.strip()
     )}
 
@@ -678,6 +691,7 @@ def approve(flow, ident, choices):
                 "workspace_version": saved["version"],
                 "by": research.actor,
                 "fields": sorted(values),
+                "changed_fields": [k for k, v in saved["fields"].items() if k not in {"note", "sources"} and v != before["current"].get(k)],
                 "field_decisions": field_decisions,
                 "reason": choice["reason"],
                 "category_ids": category_ids,
@@ -691,7 +705,9 @@ def approve(flow, ident, choices):
             # _update commits only after source review + facts + fiche succeeded.
             flow.service.queue._update(job, rows, "COMMERCIAL_CARD_HUMAN_APPROVED")
             results.append(
-                {"ecomm_id": eid, "state": "SAVED_DRAFT", "version": saved["version"]}
+                {"ecomm_id": eid, "state": "SAVED_DRAFT", "version": saved["version"],
+                 "changed_fields": target["automation"]["commercial_flow"]["card_approval"]["changed_fields"],
+                 "values_retained": not target["automation"]["commercial_flow"]["card_approval"]["changed_fields"]}
             )
         except ValueError as exc:
             flow.db.rollback()

@@ -122,3 +122,42 @@ def suggested_tags(fields):
         seen.add(key)
         result.append(value)
     return ", ".join(result)
+
+
+def commercial_value(value):
+    """Remove non-factual advertising tails; originals/citations are immutable."""
+    text = str(value)
+    text = re.sub(r"[,;]?\s*[¡!]?y mucho amor[!.¡]*", "", text, flags=re.I)
+    return "\n".join(line.rstrip(" .!¡") + "." for line in text.splitlines() if line.strip())
+
+
+def neutral_title(value, certified=False):
+    if certified:
+        return value
+    # A catalogue name is identity context, not proof of a regulated claim.
+    return " ".join(re.sub(r"\bsin\s+(?:gluten|tacc)\b|\b(?:cura|previene)\s+enfermedades\b", "", str(value), flags=re.I).split())
+
+
+def composition_profile(name):
+    text = " ".join(tokens(name))
+    if re.search(r"\b(?:suelta|suelto|granel|fraccionad\w*)\b", text):
+        return "BULK"
+    if re.search(r"\b(?:suplemento|capsulas?|caps|comprimidos?|omega)\b", text):
+        return "SUPPLEMENT"
+    if re.search(r"\b(?:bebida|jugo|leche|agua|infusion)\b", text):
+        return "BEVERAGE"
+    return "FOOD"
+
+
+def commercial_layout(name, lines):
+    """Family-specific order of documented content, never generic usage claims."""
+    if not lines:
+        return lines
+    profile = composition_profile(name)
+    priorities = {
+        "SUPPLEMENT": ("Ingredientes:", "Alérgenos:", "Presentación:", "Conservación:"),
+        "BEVERAGE": ("Presentación:", "Ingredientes:", "Alérgenos:", "Conservación:"),
+        "BULK": ("Presentación:", "Modalidad de venta:", "Conservación:", "Ingredientes:", "Alérgenos:"),
+        "FOOD": ("Ingredientes:", "Alérgenos:", "Presentación:", "Conservación:"),
+    }[profile]
+    return [lines[0], *sorted(lines[1:], key=lambda line: next((i for i, prefix in enumerate(priorities) if line.startswith(prefix)), len(priorities)))]

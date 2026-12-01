@@ -123,11 +123,17 @@ class SearchProvider:
             raise SearchIdentityError(
                 "Falta EAN/GTIN válido o marca/fabricante candidato. Completá la identidad o registrá una URL de producto; no se ejecuta una búsqueda genérica por nombre incompleto."
             )
-        if stage not in {"EAN_EXACT", "MANUFACTURER_PRODUCT"}:
+        if stage not in {"EAN_EXACT", "EAN_NAME", "NOMINAL_PRODUCT", "MANUFACTURER_PRODUCT", "SPECIALIST_PRODUCT"}:
             raise ValueError("Etapa de búsqueda inválida")
         # One paid request per call. The queue reserves quota before each stage.
         if stage == "EAN_EXACT" and codes:
             terms = ['"' + code + '"' for code in sorted(codes)]
+        elif stage == "EAN_NAME":
+            terms = [*['"' + code + '"' for code in sorted(codes)], name, str(presentation)]
+        elif stage == "NOMINAL_PRODUCT":
+            terms = [name, str(presentation), *public_hints, "Argentina producto"]
+        elif stage == "SPECIALIST_PRODUCT":
+            terms = [name, str(presentation), *public_hints, "dietética distribuidor ficha"]
         elif stage == "MANUFACTURER_PRODUCT" and identity.get("research_context", {}).get("secondary_brand_discovery"):
             # Manufacturer pages frequently omit barcodes. This is discovery
             # only; the documentary intake still independently checks identity.
@@ -135,13 +141,18 @@ class SearchProvider:
             terms = [brand, name, "producto fabricante sitio oficial"]
         else:
             terms = [
-                *['"' + code + '"' for code in sorted(codes)],
                 *public_hints,
                 identity.get("research_context", {}).get("search_reference_title", ""),
                 name,
                 str(presentation),
                 "fabricante sitio oficial producto",
             ]
+        if stage == "MANUFACTURER_PRODUCT":
+            known = identity.get("research_context", {}).get("known_source_hosts", [])
+            from .source_fetch import HOST_PATTERN
+            vetted = [h for h in known[:8] if isinstance(h, str) and HOST_PATTERN.fullmatch(h)]
+            if vetted:
+                terms.append("(" + " OR ".join("site:" + h for h in vetted[:2]) + ")")
         query = " ".join(" ".join(terms).split())[:500]
         if any(ord(c) < 32 for c in query):
             raise ValueError("Consulta inválida.")
@@ -204,4 +215,5 @@ class SearchProvider:
                            "official_verified": False, "evidence_approved": False})
         return {"query": query, "queried_at": datetime.now(timezone.utc).isoformat(),
                 "results": output, "requests": 1, "cost_known": False,
+                "usage": {k: payload["usage"][k] for k in ("credits",) if type(payload.get("usage", {}).get(k)) in (int, float)} if isinstance(payload.get("usage"), dict) else {},
                 "provider": config.provider, "automatic_approvals": 0}

@@ -74,14 +74,12 @@ test("ficha existente: enriquecimiento aprobado idéntico en editor, preview, en
   await original.getByRole("button",{name:"Confirmar correspondencia documental",exact:true}).click();
   await expect(original).toContainText("REVIEWED");
   const alternative=card.getByText("Resolver datos diferentes desde esta ficha",{exact:true});
-  if(await alternative.isVisible()){
-    await alternative.click();
-    const source=card.locator("section").filter({has:page.locator("b",{hasText:`legacy-h5-synthetic-${id}.html`})}).filter({has:page.getByRole("button",{name:"Usar estos datos para revisar"})}).last();
-    await source.getByRole("button",{name:"Usar estos datos para revisar"}).click();
-  }else{
-    const improvements=card.getByRole("checkbox",{name:/Aplicar mejora/});
-    for(const improvement of await improvements.all())await improvement.check();
-  }
+  // The fixture deliberately has two contradictory originals. Wait for the
+  // refreshed card instead of skipping human source selection during its load.
+  await expect(alternative).toBeVisible();
+  await alternative.click();
+  const source=card.locator("section").filter({has:page.locator("b",{hasText:`legacy-h5-synthetic-${id}.html`})}).filter({has:page.getByRole("button",{name:"Usar estos datos para revisar"})}).last();
+  await source.getByRole("button",{name:"Usar estos datos para revisar"}).click();
   const description=card.getByRole("textbox",{name:`Descripción ${id}`,exact:true});
   await expect(description).not.toHaveValue(initial.fields.description);
   await expect(description).toHaveValue(/Ingredientes/);
