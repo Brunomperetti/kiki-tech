@@ -252,3 +252,8 @@
 .commercial-identification img { display: block; max-width: 240px; max-height: 240px; width: auto; height: auto; object-fit: contain; border-radius: 8px; }
 .commercial-identification figcaption { margin-top: 6px; color: #7d6538; }
 @media(max-width:640px) { .commercial-source-actions, .commercial-source-actions button { width: 100%; } .commercial-source-form { padding: 12px; } }
+
+.commercial-field-comparison{display:grid;gap:.6rem;margin:.5rem 0;padding:.8rem;background:#f5f7f3;border-left:3px solid #b9cdb7;white-space:pre-wrap;overflow-wrap:anywhere}.commercial-field-choice{display:flex;gap:.6rem;align-items:flex-start}.commercial-field-choice input{width:auto;flex:none}.commercial-payload dd{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 1rem}.commercial-resource-review fieldset{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;min-width:0}.commercial-resource-review fieldset label{display:grid;gap:.4rem}.commercial-resource-review fieldset input,.commercial-resource-review fieldset select,.commercial-resource-review fieldset textarea{box-sizing:border-box;width:100%;min-width:0}
+.commercial-card-fields>.commercial-edit-field{display:grid;gap:6px;min-width:0}.commercial-card-fields>.commercial-edit-field:nth-child(-n+3),.commercial-card-fields>.commercial-edit-field:nth-child(8){grid-column:1/-1}
+
+.commercial-card-fields>.commercial-edit-field{align-content:start}

@@ -111,13 +111,13 @@ test("tres pasos: completar, aprobar ficha parcial y crear/actualizar oculto des
   await flow
     .getByRole("button", { name: "Confirmar envío de 1 fichas" })
     .click();
-  await expect(flow).toContainText("Enviado · Comprobante", {
+  await expect(flow).toContainText("Enviado y verificado · oculto · Comprobante", {
     timeout: 120000,
   });
   const review = await read(page, `${root}/${job.id}/review`);
   const receipt = review.items[0].submissions[0];
   expect(receipt.state).toBe("SUCCEEDED");
-  expect(receipt.payload_preview.published).toBe(false);
+  expect(receipt.payload_preview.visibility).toBe("hidden");
   expect(receipt.field_plan.variant).not.toHaveProperty("price");
   expect(receipt.field_plan.variant).not.toHaveProperty("stock");
   // Same exact identity now updates its linked product, never creates another.
@@ -125,7 +125,7 @@ test("tres pasos: completar, aprobar ficha parcial y crear/actualizar oculto des
     .getByRole("button", { name: "Enviar a Tiendanube", exact: true })
     .click();
   await expect(flow).toContainText(
-    `Actualizar producto ${receipt.target_product_id}`,
+    `Actualizar producto oculto ${receipt.target_product_id}`,
   );
   await flow
     .getByRole("button", { name: "Confirmar envío de 1 fichas" })

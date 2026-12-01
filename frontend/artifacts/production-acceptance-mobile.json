@@ -1,0 +1,796 @@
+{
+  "synthetic": true,
+  "production_accessed": false,
+  "ecomm_id": "9104016",
+  "before": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g.\nConservación: Mantener en un lugar ficticio de prueba.\nCaracterísticas verificables: Material ficticio para pruebas locales de catálogo.",
+  "approved": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.\nIngredientes: Semillas de ensayo.\nAlérgenos: Puede contener leche y frutos secos.\nEnergía: 120 kcal (Porción: 25 g).\nProteínas: 2 g (Porción: 25 g).\nConservación: Mantener en un lugar ficticio de prueba.\nCaracterísticas verificables: Semillas de ensayo en envase individual.",
+  "created": {
+    "preview": {
+      "id": 6,
+      "state": "PREVIEW",
+      "revision": 1,
+      "ecomm_id": "9104016",
+      "operation": "CREATE_HIDDEN",
+      "store_id": "123",
+      "target_product_id": null,
+      "target_variant_id": null,
+      "preview_fingerprint": "361fe4c1844df235929213783832a11f140e22b1df1810002507532c09dc791c",
+      "payload_preview": {
+        "name": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+        },
+        "description": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g.<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Material ficticio para pruebas locales de catálogo."
+        },
+        "seo_title": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+        },
+        "seo_description": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g."
+        },
+        "brand": "Marca sintética E4",
+        "categories": [
+          10,
+          11
+        ],
+        "visibility": "hidden",
+        "variants": [
+          {
+            "sku": "E4-SYNTHETIC-9104016",
+            "barcode": "2000091040167"
+          }
+        ]
+      },
+      "catalog_detail_updated": null,
+      "catalog_detail_notice": null,
+      "tag_review": null,
+      "projection_gaps": [],
+      "verification": null,
+      "result_state": "PREVIEW",
+      "remote_visibility": null,
+      "result_visibility": "hidden",
+      "target_snapshot": null,
+      "field_plan": {
+        "product": {
+          "name": {
+            "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+          },
+          "description": {
+            "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g.<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Material ficticio para pruebas locales de catálogo."
+          },
+          "seo_title": {
+            "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+          },
+          "seo_description": {
+            "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g."
+          },
+          "brand": "Marca sintética E4",
+          "categories": [
+            10,
+            11
+          ],
+          "visibility": "hidden",
+          "variants": [
+            {
+              "sku": "E4-SYNTHETIC-9104016",
+              "barcode": "2000091040167"
+            }
+          ]
+        },
+        "variant": {},
+        "images": [],
+        "visibility": null,
+        "missing_optional": [
+          "tags"
+        ],
+        "authority": {
+          "price_authority": null,
+          "stock_authority": null
+        },
+        "references": {
+          "categories": [
+            {
+              "id": 10,
+              "name": "Dietética de prueba",
+              "parent": null
+            },
+            {
+              "id": 11,
+              "name": "Semillas de prueba",
+              "parent": 10
+            }
+          ],
+          "locations": [
+            {
+              "id": "loc-a",
+              "name": "Depósito sintético A"
+            },
+            {
+              "id": "loc-b",
+              "name": "Depósito sintético B"
+            }
+          ]
+        }
+      },
+      "steps": [],
+      "pending_operations": [
+        {
+          "operation": "create",
+          "fields": [
+            "name",
+            "description",
+            "seo_title",
+            "seo_description",
+            "brand",
+            "categories",
+            "visibility",
+            "variants"
+          ]
+        }
+      ],
+      "selected_fields": [
+        "name",
+        "description",
+        "brand",
+        "sku",
+        "barcode",
+        "categories",
+        "tags",
+        "seo_title",
+        "seo_description"
+      ],
+      "review_mode": "MANUAL",
+      "product_admin_url": null,
+      "optional_fields_notice": "Se envían únicamente los campos previsualizados. Precios y stock necesitan una fuente autorizada; multimedia necesita permiso vigente. Se conservan los campos no seleccionados. Las creaciones permanecen ocultas.",
+      "blockers": [],
+      "history": [
+        {
+          "action": "PREVIEW",
+          "at": "2026-12-01T03:54:57.155587+00:00",
+          "actor": "session:6"
+        }
+      ],
+      "created_at": "2026-12-01T03:54:57.155587+00:00",
+      "expires_at": "2026-12-01T04:09:57.155587+00:00",
+      "error_code": null,
+      "provider_calls": 0,
+      "external_writes_enabled": false,
+      "notice": "No se publica. Requiere habilitación y confirmación explícita; un resultado incierto nunca se reintenta automáticamente."
+    },
+    "receipt": {
+      "id": 6,
+      "state": "SUCCEEDED",
+      "revision": 5,
+      "ecomm_id": "9104016",
+      "operation": "CREATE_HIDDEN",
+      "store_id": "123",
+      "target_product_id": "5001",
+      "target_variant_id": "50010",
+      "preview_fingerprint": "361fe4c1844df235929213783832a11f140e22b1df1810002507532c09dc791c",
+      "payload_preview": {
+        "name": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+        },
+        "description": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g.<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Material ficticio para pruebas locales de catálogo."
+        },
+        "seo_title": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+        },
+        "seo_description": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g."
+        },
+        "brand": "Marca sintética E4",
+        "categories": [
+          10,
+          11
+        ],
+        "visibility": "hidden",
+        "variants": [
+          {
+            "sku": "E4-SYNTHETIC-9104016",
+            "barcode": "2000091040167"
+          }
+        ]
+      },
+      "catalog_detail_updated": true,
+      "catalog_detail_notice": null,
+      "tag_review": null,
+      "projection_gaps": [],
+      "verification": {
+        "state": "SUCCEEDED_VERIFIED",
+        "mismatches": [],
+        "missing_fields": [],
+        "product_id": "5001",
+        "visibility": "hidden",
+        "actual": {
+          "id": 5001,
+          "variants": [
+            {
+              "sku": "E4-SYNTHETIC-9104016",
+              "barcode": "2000091040167",
+              "id": 50010
+            }
+          ],
+          "visibility": "hidden",
+          "name": {
+            "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+          },
+          "description": {
+            "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g.<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Material ficticio para pruebas locales de catálogo."
+          },
+          "brand": "Marca sintética E4",
+          "categories": [
+            10,
+            11
+          ],
+          "tags": "",
+          "seo_title": {
+            "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+          },
+          "seo_description": {
+            "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g."
+          }
+        },
+        "conditional_writes_supported": false
+      },
+      "result_state": "SUCCEEDED_VERIFIED",
+      "remote_visibility": null,
+      "result_visibility": "hidden",
+      "target_snapshot": null,
+      "field_plan": {
+        "product": {
+          "name": {
+            "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+          },
+          "description": {
+            "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g.<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Material ficticio para pruebas locales de catálogo."
+          },
+          "seo_title": {
+            "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+          },
+          "seo_description": {
+            "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g."
+          },
+          "brand": "Marca sintética E4",
+          "categories": [
+            10,
+            11
+          ],
+          "visibility": "hidden",
+          "variants": [
+            {
+              "sku": "E4-SYNTHETIC-9104016",
+              "barcode": "2000091040167"
+            }
+          ]
+        },
+        "variant": {},
+        "images": [],
+        "visibility": null,
+        "missing_optional": [
+          "tags"
+        ],
+        "authority": {
+          "price_authority": null,
+          "stock_authority": null
+        },
+        "references": {
+          "categories": [
+            {
+              "id": 10,
+              "name": "Dietética de prueba",
+              "parent": null
+            },
+            {
+              "id": 11,
+              "name": "Semillas de prueba",
+              "parent": 10
+            }
+          ],
+          "locations": [
+            {
+              "id": "loc-a",
+              "name": "Depósito sintético A"
+            },
+            {
+              "id": "loc-b",
+              "name": "Depósito sintético B"
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "kind": "create",
+          "payload": {
+            "name": {
+              "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+            },
+            "description": {
+              "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g.<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Material ficticio para pruebas locales de catálogo."
+            },
+            "seo_title": {
+              "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+            },
+            "seo_description": {
+              "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g."
+            },
+            "brand": "Marca sintética E4",
+            "categories": [
+              10,
+              11
+            ],
+            "visibility": "hidden",
+            "variants": [
+              {
+                "sku": "E4-SYNTHETIC-9104016",
+                "barcode": "2000091040167"
+              }
+            ]
+          },
+          "state": "SUCCEEDED",
+          "at": "2026-12-01T03:54:57.579406+00:00",
+          "remote_id": "5001"
+        }
+      ],
+      "pending_operations": [],
+      "selected_fields": [
+        "name",
+        "description",
+        "brand",
+        "sku",
+        "barcode",
+        "categories",
+        "tags",
+        "seo_title",
+        "seo_description"
+      ],
+      "review_mode": "MANUAL",
+      "product_admin_url": "https://tienda-sintetica.mitiendanube.com/admin/products/5001",
+      "optional_fields_notice": "Se envían únicamente los campos previsualizados. Precios y stock necesitan una fuente autorizada; multimedia necesita permiso vigente. Se conservan los campos no seleccionados. Las creaciones permanecen ocultas.",
+      "blockers": [],
+      "history": [
+        {
+          "action": "PREVIEW",
+          "at": "2026-12-01T03:54:57.155587+00:00",
+          "actor": "session:6"
+        },
+        {
+          "action": "RUNNING",
+          "at": "2026-12-01T03:54:57.542087+00:00",
+          "actor": "session:6"
+        },
+        {
+          "action": "SUCCEEDED",
+          "at": "2026-12-01T03:54:57.636570+00:00",
+          "error_code": null
+        }
+      ],
+      "created_at": "2026-12-01T03:54:57.155587+00:00",
+      "expires_at": "2026-12-01T04:09:57.155587+00:00",
+      "error_code": null,
+      "provider_calls": 6,
+      "external_writes_enabled": false,
+      "notice": "No se publica. Requiere habilitación y confirmación explícita; un resultado incierto nunca se reintenta automáticamente."
+    }
+  },
+  "updated": {
+    "preview": {
+      "id": 7,
+      "state": "PREVIEW",
+      "revision": 1,
+      "ecomm_id": "9104016",
+      "operation": "UPDATE_CONTENT",
+      "store_id": "123",
+      "target_product_id": "5001",
+      "target_variant_id": "50010",
+      "preview_fingerprint": "24272eb773e705c7207ebd678017ea953e7ff85d995289a960ae2a77e3fc31c3",
+      "payload_preview": {
+        "name": {
+          "es": "Semillas sintéticas E4 16 (250 g) · Marca sintética E4"
+        },
+        "description": {
+          "es": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.<br>Ingredientes: Semillas de ensayo.<br>Alérgenos: Puede contener leche y frutos secos.<br>Energía: 120 kcal (Porción: 25 g).<br>Proteínas: 2 g (Porción: 25 g).<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Semillas de ensayo en envase individual."
+        },
+        "seo_title": {
+          "es": "Semillas sintéticas E4 16 (250 g) · Marca sintética E4"
+        },
+        "seo_description": {
+          "es": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.\nIngredientes: Semillas de ensayo."
+        },
+        "brand": "Marca sintética E4",
+        "categories": [
+          10,
+          11
+        ],
+        "tags": "semillas sintéticas e4 16, marca sintética e4, 250 g"
+      },
+      "catalog_detail_updated": null,
+      "catalog_detail_notice": null,
+      "tag_review": null,
+      "projection_gaps": [],
+      "verification": null,
+      "result_state": "PREVIEW",
+      "remote_visibility": "hidden",
+      "result_visibility": "hidden",
+      "target_snapshot": {
+        "id": 5001,
+        "variants": [
+          {
+            "sku": "E4-SYNTHETIC-9104016",
+            "barcode": "2000091040167",
+            "id": 50010
+          }
+        ],
+        "visibility": "hidden",
+        "name": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+        },
+        "description": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g.<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Material ficticio para pruebas locales de catálogo."
+        },
+        "brand": "Marca sintética E4",
+        "categories": [
+          10,
+          11
+        ],
+        "tags": "",
+        "seo_title": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+        },
+        "seo_description": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g."
+        }
+      },
+      "field_plan": {
+        "product": {
+          "name": {
+            "es": "Semillas sintéticas E4 16 (250 g) · Marca sintética E4"
+          },
+          "description": {
+            "es": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.<br>Ingredientes: Semillas de ensayo.<br>Alérgenos: Puede contener leche y frutos secos.<br>Energía: 120 kcal (Porción: 25 g).<br>Proteínas: 2 g (Porción: 25 g).<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Semillas de ensayo en envase individual."
+          },
+          "seo_title": {
+            "es": "Semillas sintéticas E4 16 (250 g) · Marca sintética E4"
+          },
+          "seo_description": {
+            "es": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.\nIngredientes: Semillas de ensayo."
+          },
+          "brand": "Marca sintética E4",
+          "categories": [
+            10,
+            11
+          ],
+          "tags": "semillas sintéticas e4 16, marca sintética e4, 250 g"
+        },
+        "variant": {
+          "sku": "E4-SYNTHETIC-9104016",
+          "barcode": "2000091040167"
+        },
+        "images": [],
+        "visibility": null,
+        "missing_optional": [],
+        "authority": {
+          "price_authority": null,
+          "stock_authority": null
+        },
+        "references": {
+          "categories": [
+            {
+              "id": 10,
+              "name": "Dietética de prueba",
+              "parent": null
+            },
+            {
+              "id": 11,
+              "name": "Semillas de prueba",
+              "parent": 10
+            }
+          ],
+          "locations": [
+            {
+              "id": "loc-a",
+              "name": "Depósito sintético A"
+            },
+            {
+              "id": "loc-b",
+              "name": "Depósito sintético B"
+            }
+          ]
+        }
+      },
+      "steps": [],
+      "pending_operations": [
+        {
+          "operation": "product",
+          "fields": [
+            "name",
+            "description",
+            "seo_title",
+            "seo_description",
+            "brand",
+            "categories",
+            "tags"
+          ]
+        },
+        {
+          "operation": "variant",
+          "fields": [
+            "sku",
+            "barcode"
+          ]
+        }
+      ],
+      "selected_fields": [
+        "name",
+        "description",
+        "brand",
+        "sku",
+        "barcode",
+        "categories",
+        "tags",
+        "seo_title",
+        "seo_description"
+      ],
+      "review_mode": "MANUAL",
+      "product_admin_url": null,
+      "optional_fields_notice": "Se envían únicamente los campos previsualizados. Precios y stock necesitan una fuente autorizada; multimedia necesita permiso vigente. Se conservan los campos no seleccionados. Las creaciones permanecen ocultas.",
+      "blockers": [],
+      "history": [
+        {
+          "action": "PREVIEW",
+          "at": "2026-12-01T03:55:07.069954+00:00",
+          "actor": "session:6"
+        }
+      ],
+      "created_at": "2026-12-01T03:55:07.069954+00:00",
+      "expires_at": "2026-12-01T04:10:07.069954+00:00",
+      "error_code": null,
+      "provider_calls": 0,
+      "external_writes_enabled": false,
+      "notice": "No se publica. Requiere habilitación y confirmación explícita; un resultado incierto nunca se reintenta automáticamente."
+    },
+    "receipt": {
+      "id": 7,
+      "state": "SUCCEEDED",
+      "revision": 7,
+      "ecomm_id": "9104016",
+      "operation": "UPDATE_CONTENT",
+      "store_id": "123",
+      "target_product_id": "5001",
+      "target_variant_id": "50010",
+      "preview_fingerprint": "24272eb773e705c7207ebd678017ea953e7ff85d995289a960ae2a77e3fc31c3",
+      "payload_preview": {
+        "name": {
+          "es": "Semillas sintéticas E4 16 (250 g) · Marca sintética E4"
+        },
+        "description": {
+          "es": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.<br>Ingredientes: Semillas de ensayo.<br>Alérgenos: Puede contener leche y frutos secos.<br>Energía: 120 kcal (Porción: 25 g).<br>Proteínas: 2 g (Porción: 25 g).<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Semillas de ensayo en envase individual."
+        },
+        "seo_title": {
+          "es": "Semillas sintéticas E4 16 (250 g) · Marca sintética E4"
+        },
+        "seo_description": {
+          "es": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.\nIngredientes: Semillas de ensayo."
+        },
+        "brand": "Marca sintética E4",
+        "categories": [
+          10,
+          11
+        ],
+        "tags": "semillas sintéticas e4 16, marca sintética e4, 250 g"
+      },
+      "catalog_detail_updated": true,
+      "catalog_detail_notice": null,
+      "tag_review": null,
+      "projection_gaps": [],
+      "verification": {
+        "state": "SUCCEEDED_VERIFIED",
+        "mismatches": [],
+        "missing_fields": [],
+        "product_id": "5001",
+        "visibility": "hidden",
+        "actual": {
+          "id": 5001,
+          "variants": [
+            {
+              "sku": "E4-SYNTHETIC-9104016",
+              "barcode": "2000091040167",
+              "id": 50010
+            }
+          ],
+          "visibility": "hidden",
+          "name": {
+            "es": "Semillas sintéticas E4 16 (250 g) · Marca sintética E4"
+          },
+          "description": {
+            "es": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.<br>Ingredientes: Semillas de ensayo.<br>Alérgenos: Puede contener leche y frutos secos.<br>Energía: 120 kcal (Porción: 25 g).<br>Proteínas: 2 g (Porción: 25 g).<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Semillas de ensayo en envase individual."
+          },
+          "brand": "Marca sintética E4",
+          "categories": [
+            10,
+            11
+          ],
+          "tags": "semillas sintéticas e4 16, marca sintética e4, 250 g",
+          "seo_title": {
+            "es": "Semillas sintéticas E4 16 (250 g) · Marca sintética E4"
+          },
+          "seo_description": {
+            "es": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.\nIngredientes: Semillas de ensayo."
+          }
+        },
+        "conditional_writes_supported": false
+      },
+      "result_state": "SUCCEEDED_VERIFIED",
+      "remote_visibility": "hidden",
+      "result_visibility": "hidden",
+      "target_snapshot": {
+        "id": 5001,
+        "variants": [
+          {
+            "sku": "E4-SYNTHETIC-9104016",
+            "barcode": "2000091040167",
+            "id": 50010
+          }
+        ],
+        "visibility": "hidden",
+        "name": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+        },
+        "description": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g.<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Material ficticio para pruebas locales de catálogo."
+        },
+        "brand": "Marca sintética E4",
+        "categories": [
+          10,
+          11
+        ],
+        "tags": "",
+        "seo_title": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g"
+        },
+        "seo_description": {
+          "es": "Semillas sintéticas E4 16 · Marca sintética E4 · 250 g."
+        }
+      },
+      "field_plan": {
+        "product": {
+          "name": {
+            "es": "Semillas sintéticas E4 16 (250 g) · Marca sintética E4"
+          },
+          "description": {
+            "es": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.<br>Ingredientes: Semillas de ensayo.<br>Alérgenos: Puede contener leche y frutos secos.<br>Energía: 120 kcal (Porción: 25 g).<br>Proteínas: 2 g (Porción: 25 g).<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Semillas de ensayo en envase individual."
+          },
+          "seo_title": {
+            "es": "Semillas sintéticas E4 16 (250 g) · Marca sintética E4"
+          },
+          "seo_description": {
+            "es": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.\nIngredientes: Semillas de ensayo."
+          },
+          "brand": "Marca sintética E4",
+          "categories": [
+            10,
+            11
+          ],
+          "tags": "semillas sintéticas e4 16, marca sintética e4, 250 g"
+        },
+        "variant": {
+          "sku": "E4-SYNTHETIC-9104016",
+          "barcode": "2000091040167"
+        },
+        "images": [],
+        "visibility": null,
+        "missing_optional": [],
+        "authority": {
+          "price_authority": null,
+          "stock_authority": null
+        },
+        "references": {
+          "categories": [
+            {
+              "id": 10,
+              "name": "Dietética de prueba",
+              "parent": null
+            },
+            {
+              "id": 11,
+              "name": "Semillas de prueba",
+              "parent": 10
+            }
+          ],
+          "locations": [
+            {
+              "id": "loc-a",
+              "name": "Depósito sintético A"
+            },
+            {
+              "id": "loc-b",
+              "name": "Depósito sintético B"
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "kind": "product",
+          "payload": {
+            "name": {
+              "es": "Semillas sintéticas E4 16 (250 g) · Marca sintética E4"
+            },
+            "description": {
+              "es": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.<br>Ingredientes: Semillas de ensayo.<br>Alérgenos: Puede contener leche y frutos secos.<br>Energía: 120 kcal (Porción: 25 g).<br>Proteínas: 2 g (Porción: 25 g).<br>Conservación: Mantener en un lugar ficticio de prueba.<br>Características verificables: Semillas de ensayo en envase individual."
+            },
+            "seo_title": {
+              "es": "Semillas sintéticas E4 16 (250 g) · Marca sintética E4"
+            },
+            "seo_description": {
+              "es": "Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.\nIngredientes: Semillas de ensayo."
+            },
+            "brand": "Marca sintética E4",
+            "categories": [
+              10,
+              11
+            ],
+            "tags": "semillas sintéticas e4 16, marca sintética e4, 250 g"
+          },
+          "state": "SUCCEEDED",
+          "at": "2026-12-01T03:55:08.148182+00:00",
+          "remote_id": "5001"
+        },
+        {
+          "kind": "variant",
+          "payload": {
+            "sku": "E4-SYNTHETIC-9104016",
+            "barcode": "2000091040167"
+          },
+          "state": "SUCCEEDED",
+          "at": "2026-12-01T03:55:08.245060+00:00",
+          "remote_id": "50010"
+        }
+      ],
+      "pending_operations": [],
+      "selected_fields": [
+        "name",
+        "description",
+        "brand",
+        "sku",
+        "barcode",
+        "categories",
+        "tags",
+        "seo_title",
+        "seo_description"
+      ],
+      "review_mode": "MANUAL",
+      "product_admin_url": "https://tienda-sintetica.mitiendanube.com/admin/products/5001",
+      "optional_fields_notice": "Se envían únicamente los campos previsualizados. Precios y stock necesitan una fuente autorizada; multimedia necesita permiso vigente. Se conservan los campos no seleccionados. Las creaciones permanecen ocultas.",
+      "blockers": [],
+      "history": [
+        {
+          "action": "PREVIEW",
+          "at": "2026-12-01T03:55:07.069954+00:00",
+          "actor": "session:6"
+        },
+        {
+          "action": "RUNNING",
+          "at": "2026-12-01T03:55:08.057604+00:00",
+          "actor": "session:6"
+        },
+        {
+          "action": "SUCCEEDED",
+          "at": "2026-12-01T03:55:08.348660+00:00",
+          "error_code": null
+        }
+      ],
+      "created_at": "2026-12-01T03:55:07.069954+00:00",
+      "expires_at": "2026-12-01T04:10:07.069954+00:00",
+      "error_code": null,
+      "provider_calls": 12,
+      "external_writes_enabled": false,
+      "notice": "No se publica. Requiere habilitación y confirmación explícita; un resultado incierto nunca se reintenta automáticamente."
+    }
+  },
+  "same_product_id": true,
+  "thumbnail_error_transport": "browser-side synthetic 409",
+  "automatic_retries": 0
+}

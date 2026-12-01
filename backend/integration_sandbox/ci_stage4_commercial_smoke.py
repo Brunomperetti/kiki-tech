@@ -285,6 +285,49 @@ def seed_document(db, actor, ident):
 
 
 class Stage4Commercial(unittest.TestCase):
+    def test_incremental_description_preserves_history_and_editor_cas_pg18(self):
+        from sqlalchemy.orm import Session
+        from app.services.commercial_cards import card_proposals
+        from app.services.commercial_incremental import compare_fields
+        from app.services.documental.research import Research
+        from app.services.ecomm_api_product_workspace_service import EcommApiProductWorkspace
+        ident=self.ids[0]
+        with Session(self.engine) as db:
+            self.seed(db)
+            editor=EcommApiProductWorkspace(db)
+            baseline=editor.get(ident)
+            initial=deepcopy(baseline["fields"])
+            initial["description"]="Texto humano anterior, sólo fixture PG18"
+            old=editor.save(ident,initial,"DRAFT",baseline["version"],session=self.actor)
+            research=Research(db,self.actor)
+            dossier=research.dossier(ident)
+            facts=[f for f in dossier.facts if f["state"]=="APPROVED" and not research.blockers(dossier,f)]
+            proposals,_=card_proposals(facts,enhanced=True)
+            self.assertEqual(compare_fields(old["fields"],proposals)["description"]["operation"],"REVISAR")
+            proposed=proposals["description"]["value"]
+            self.assertNotEqual(proposed,old["fields"]["description"])
+        barrier=Barrier(2)
+        def save_once():
+            with Session(self.engine) as db:
+                editor=EcommApiProductWorkspace(db)
+                fields=deepcopy(old["fields"])
+                fields["description"]=proposed
+                barrier.wait(timeout=10)
+                try:
+                    editor.save(ident,fields,"DRAFT",old["version"],session=self.actor)
+                    return "SAVED"
+                except ValueError:
+                    db.rollback()
+                    return "CONFLICT"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results=list(pool.map(lambda _:save_once(),range(2)))
+        self.assertCountEqual(results,["SAVED","CONFLICT"])
+        with Session(self.engine) as db:
+            result=EcommApiProductWorkspace(db).get(ident)
+            self.assertEqual(result["fields"]["description"],proposed)
+            self.assertEqual(result["version"],old["version"]+1)
+            self.assertIn("Texto humano anterior",str(result["history"]))
+
     def test_universal_source_policy_pg18_concurrent_cas_revocation_and_recovery(self):
         from sqlalchemy.orm import Session
         from app.services.documental.source_access import decide, permit, recheck, registry

@@ -504,12 +504,34 @@ def preview_resource(flow,job_id,eid,request):
     rows=deepcopy(job.items);row=next(r for r in rows if r['ecomm_id']==eid)
     day=datetime.now(timezone.utc).date().isoformat()
     usage=row['automation'].get('image_previews',{})
+    from .documental.storage import digest
+    failure_key = digest({"url":request.url,"document":pin,"access":access,"day":day})
+    previous_error = row['automation'].get('image_preview_failures',{}).get(failure_key)
+    if previous_error:
+        raise ValueError(previous_error + ". No se repitió la consulta; revisá la fuente o actualizá su permiso/documento.")
     count=usage.get('count',0) if usage.get('day')==day else 0
     if count>=8:raise ValueError('Límite de ocho consultas de imágenes por variante y día en este trabajo')
     row['automation']['image_previews']={'day':day,'count':count+1}
     flow.service.queue._update(job,rows,'EXPLICIT_IDENTIFICATION_IMAGE_REQUEST')
     flow.service._before_network()
-    raw,trace=fetch_preview_image(request.url,configured)
+    try:
+        raw,trace=fetch_preview_image(request.url,configured)
+    except Exception as exc:
+        # Persist a bounded, non-sensitive error category. Repeated clicks do
+        # not spend more requests on an unchanged failed source/policy/version.
+        text = str(exc).casefold() if isinstance(exc, ValueError) else ""
+        code = getattr(exc, "code", "")
+        message = ("Miniatura bloqueada por robots" if "ROBOT" in code or "robots" in text else
+                   "Miniatura rechazada: formato, firma, tamaño o dimensiones no admitidos" if any(t in text for t in ("formato","firma","tipo","tamaño","dimensiones")) else
+                   "Miniatura no disponible: error de red o restricción de acceso")
+        flow.db.rollback()
+        current_job=flow.service._job(job_id,locked=True)
+        current_rows=deepcopy(current_job.items)
+        current_row=next(r for r in current_rows if r['ecomm_id']==eid)
+        errors=current_row['automation'].get('image_preview_failures',{})
+        current_row['automation']['image_preview_failures']={**dict(list(errors.items())[-15:]), failure_key:message}
+        flow.service.queue._update(current_job,current_rows,'IDENTIFICATION_IMAGE_REJECTED')
+        raise ValueError(message) from None
     flow.db.expire_all()
     doc=flow.db.get(Document,request.document_id)
     if not doc or (doc.version,doc.digest)!=pin:raise ValueError('Cambió el original durante la consulta')

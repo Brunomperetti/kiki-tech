@@ -136,6 +136,15 @@ def public(row):
             "target_variant_id": audit.get("target_variant_id"),
             "preview_fingerprint": audit["preview_fingerprint"],
             "payload_preview": deepcopy(audit["payload"]),
+            "catalog_detail_updated": audit.get("catalog_detail_updated"),
+            "catalog_detail_notice": audit.get("catalog_detail_notice"),
+            "tag_review": deepcopy((audit.get("field_plan") or {}).get("tag_review")),
+            "projection_gaps": deepcopy(audit.get("projection_gaps", [])),
+            "verification": deepcopy(audit.get("verification")),
+            "result_state": (audit.get("verification") or {}).get("state", row.status),
+            "remote_visibility": (audit.get("target_snapshot") or {}).get("visibility"),
+            "result_visibility": "hidden",
+            "target_snapshot": deepcopy(audit.get("target_snapshot")),
             "field_plan": ({k: deepcopy(audit["field_plan"][k]) for k in ("product", "variant", "images", "visibility", "missing_optional", "authority", "references")} if audit.get("field_plan") is not None else None),
             "steps": deepcopy(audit.get("steps", [])), "pending_operations": pending_operations(audit),
             "selected_fields": audit.get("selected_fields"),
@@ -212,7 +221,7 @@ def _target_conflicts(item, target):
 def _payload(item, operation):
     fields = item["commercial_fields"]
     value = {"name": {"es": fields["title"].strip()},
-             "description": {"es": fields["description"].strip()}}
+             "description": {"es": escape(fields["description"].strip()).replace("\n", "<br>")}}
     if fields.get("brand", "").strip():
         value["brand"] = fields["brand"].strip()
     if operation == "CREATE_HIDDEN":
@@ -261,7 +270,18 @@ def _manual_review(db, session, ecomm_id):
             "source_is_combo": source.get("is_combo"), "source_parent_is_combo": source.get("parent_is_combo"),
             "gtin_original": code, "commercial_fields": deepcopy(fields), "blockers": blockers}
     # Include ALL source identity and saved fields, not just the outbound subset.
-    pin = fingerprint({"source": source, "fields": fields, "version": workspace["version"]})
+    from sqlalchemy import inspect
+    from .documental.storage import Dossier, Document
+    schema = inspect(db.get_bind())
+    evidence = None
+    if schema.has_table(Dossier.__tablename__) and schema.has_table(Document.__tablename__):
+        dossier = db.get(Dossier, ecomm_id)
+        documents = list(db.scalars(select(Document).where(Document.body["associated_ecomm_id"].as_string() == ecomm_id).order_by(Document.id).limit(21)))
+        if len(documents) > 20:
+            blockers.append("Demasiados documentos para verificar este envío; revisá las evidencias")
+        evidence = {"dossier": (dossier.version, fingerprint(dossier.facts)) if dossier else None,
+                    "documents": [(d.id,d.version,d.digest) for d in documents]}
+    pin = fingerprint({"source": source, "fields": fields, "version": workspace["version"], "evidence": evidence})
     return {"items": [item], "blocked": bool(blockers), "preview_fingerprint": pin}
 
 
@@ -278,7 +298,7 @@ def _manual_payload(item):
         variant["barcode"] = item["gtin_original"]
     # The editor stores plain text; the provider renders HTML. Never execute
     # arbitrary operator HTML, remote scripts or unapproved embedded images.
-    payload = {"name": {"es": fields["title"].strip()}, "published": False,
+    payload = {"name": {"es": fields["title"].strip()}, "visibility": "hidden",
                "variants": [variant]}
     for local, remote in (("description", "description"), ("seo_title", "seo_title"),
                           ("seo_description", "seo_description")):
@@ -302,7 +322,7 @@ def _capture_pin(db, store, mode):
 
 def prepare_submission(db, session, settings, *, request_key, ecomm_id, operation,
                        identity_checks, reason, target_product_id=None, target_variant_id=None,
-                       review_mode="DOCUMENTED", selected_fields=None):
+                       review_mode="DOCUMENTED", selected_fields=None, transport=None):
     actor = _actor(session)
     store = _read_enabled(settings)
     if not getattr(settings, "kiki_v2_writes_enabled", False):
@@ -368,13 +388,31 @@ def prepare_submission(db, session, settings, *, request_key, ecomm_id, operatio
         from app.services.tiendanube_product_fields import build_plan
         plan = build_plan(db, session, settings, item, operation, selected_fields, _manual_payload(item))
         payload = plan["product"]
+    target_snapshot = None
+    if operation == "UPDATE_CONTENT" and not blockers:
+        from .tiendanube_consistency import require_hidden, remote_pin, project_plan
+        client = TiendanubeClient(store, settings.tiendanube_access_token.get_secret_value(),
+            user_agent=settings.tiendanube_user_agent, transport=transport)
+        try:
+            current_target = client.get_product(target_product_id)
+            require_hidden(current_target)
+            target_snapshot = remote_pin(current_target)
+            if plan is not None:
+                plan = project_plan(plan, current_target)
+                payload = plan["product"]
+                if not any(plan.get(key) for key in ("product","variant","images")):
+                    blockers.append("No hay campos disponibles para enviar; revisá los datos pendientes. No se realizará ninguna escritura.")
+        except (ValueError, TiendanubeError):
+            blockers.append("Bloqueado: destino visible, no listado, desconocido o no disponible para verificar")
+    from .tiendanube_consistency import projection_gaps
+    gaps = projection_gaps(item["commercial_fields"])
     created = now()
     audit = {**manifest, "manifest": manifest, "request_key": request_key,
              "commercial_fingerprint": review["preview_fingerprint"],
              "capture_fingerprint": capture_pin, "remote_identity": remote,
              "workspace_version": item["workspace_version"],
              "code": item.get("gtin_original") or item.get("barcode_original"),
-             "payload": payload, "created_at": created.isoformat(),
+             "projection_gaps": gaps, "target_snapshot": target_snapshot, "payload": payload, "created_at": created.isoformat(),
              "expires_at": (created + TTL).isoformat(), "blockers": blockers,
              "history": [{"action": "PREVIEW", "at": created.isoformat(), "actor": actor}],
              "provider_calls": 0}
@@ -391,9 +429,11 @@ def prepare_submission(db, session, settings, *, request_key, ecomm_id, operatio
     return public(row)
 
 
-def _finish(db, ident, status, *, error_code=None, response=None, calls=0):
+def _finish(db, ident, status, *, error_code=None, response=None, calls=0, verification=None):
     row = _row(db, ident)
     audit = deepcopy(row.diagnostics)
+    if verification is not None:
+        audit["verification"] = verification
     audit["error_code"] = error_code
     audit["provider_calls"] = calls
     if response:
@@ -401,11 +441,20 @@ def _finish(db, ident, status, *, error_code=None, response=None, calls=0):
         variants = response.get("variants")
         if isinstance(variants, list) and len(variants) == 1:
             audit["target_variant_id"] = str(variants[0].get("id"))
+    if status=="SUCCEEDED" and (verification or {}).get("state")=="SUCCEEDED_VERIFIED":
+        from .tiendanube_native_link import _store_product_detail
+        try:
+            with db.begin_nested():
+                _store_product_detail(db,audit["store_id"],audit["ecomm_id"],audit["target_product_id"],verification["actual"],commit=False,submission_id=ident)
+            audit["catalog_detail_updated"]=True
+        except Exception:
+            audit["catalog_detail_updated"]=False
+            audit["catalog_detail_notice"]="La lectura quedó en el comprobante; la vista interna del canal requiere actualizar su detalle. No se repitió la escritura."
     audit["history"].append({"action": status, "at": now().isoformat(), "error_code": error_code})
     result = db.execute(update(ImportJobRecord).where(
         ImportJobRecord.id == ident, ImportJobRecord.status == "RUNNING"
     ).values(status=status, processed=row.processed + 1, unknown_columns=audit,
-             finished_at=now(), errors=0 if status == "SUCCEEDED" else 1))
+             finished_at=now(), errors=0 if status == "SUCCEEDED" and (verification or {}).get("state") == "SUCCEEDED_VERIFIED" else 1))
     if result.rowcount != 1:
         db.rollback()
         raise ValueError("El estado del envío cambió; no repetir la escritura")
@@ -472,6 +521,13 @@ def send_submission(db, session, settings, ident, *, expected_revision,
     client = TiendanubeClient(store, settings.tiendanube_access_token.get_secret_value(),
                              user_agent=settings.tiendanube_user_agent, writes_enabled=True,
                              transport=transport)
+    def check_before_dispatch():
+        db.expire_all()
+        current = _review(db, session, audit["ecomm_id"], audit.get("review_mode", "DOCUMENTED"))
+        if current["blocked"] or current["preview_fingerprint"] != audit["commercial_fingerprint"]:
+            raise ValueError("La ficha, evidencia o identidad cambió antes de escribir")
+        db.rollback()
+    client.before_dispatch = check_before_dispatch
     audit["authorized_by"] = actor
     audit["history"].append({"action": "RUNNING", "at": now().isoformat(), "actor": actor})
     changed = db.execute(update(ImportJobRecord).where(
@@ -491,6 +547,13 @@ def send_submission(db, session, settings, ident, *, expected_revision,
             return client_transport(*args, **kwargs)
         client_transport = client._transport
         client._transport = counted_transport
+        if audit["operation"] == "UPDATE_CONTENT":
+            from .tiendanube_consistency import require_hidden, remote_pin
+            target = client.get_product(audit["target_product_id"])
+            require_hidden(target)
+            if not audit.get("target_snapshot") or remote_pin(target) != audit["target_snapshot"]:
+                return _finish(db, ident, "BLOCKED", error_code="REMOTE_CONTENT_OR_VISIBILITY_CHANGED", calls=calls)
+            client.expected_product = audit["target_snapshot"]
         remote = read_catalog(client)
         item = fresh["items"][0]
         matches = _matches(remote["rows"], item["sku"], audit.get("code"),
@@ -538,9 +601,20 @@ def send_submission(db, session, settings, ident, *, expected_revision,
         else:
             response = client.update_product_content(audit["target_product_id"], name=fields["title"],
                                                       description=fields["description"], brand=fields.get("brand", ""))
-        return _finish(db, ident, "SUCCEEDED", response=response, calls=calls)
+        return _finish(db, ident, "SUCCEEDED", response=response, calls=calls, verification=client.last_verification)
+    except ValueError as exc:
+        db.rollback()
+        from app.integrations.tiendanube.client import TiendanubePreflightError
+        if isinstance(exc, TiendanubePreflightError):
+            return _finish(db, ident, "BLOCKED", error_code="REMOTE_PREFLIGHT_CHANGED", calls=calls)
+        return _finish(db, ident, "UNKNOWN" if dispatched else "BLOCKED", error_code="PROVIDER_OUTCOME_UNKNOWN" if dispatched else "PREFLIGHT_OR_DISPATCH_FAILED", calls=calls)
     except TiendanubeError as exc:
         db.rollback()
+        from app.integrations.tiendanube.client import TiendanubeVerificationError
+        if isinstance(exc, TiendanubeVerificationError):
+            return _finish(db, ident, "PARTIAL", verification=exc.verification,
+                response=exc.response if audit["operation"] == "CREATE_HIDDEN" else None,
+                error_code=exc.verification["state"], calls=calls)
         uncertain = dispatched and exc.outcome_unknown
         return _finish(db, ident, "UNKNOWN" if uncertain else "FAILED" if dispatched else "BLOCKED",
                        error_code="PROVIDER_OUTCOME_UNKNOWN" if uncertain else f"PROVIDER_HTTP_{exc.status_code}", calls=calls)

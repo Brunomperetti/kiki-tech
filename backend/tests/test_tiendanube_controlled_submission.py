@@ -52,6 +52,7 @@ def case(tmp_path, monkeypatch):
         assert channel == "tn" and ids == [EID]
         return deepcopy(review)
     monkeypatch.setattr(service, "preview_commercial_export", commercial)
+    monkeypatch.setattr("app.integrations.tiendanube.client._transport", provider([], [remote()]))
     with Session(engine) as db:
         db.add(CatalogSnapshot(source="TIENDANUBE_API", payload=[{
             "store_id": "123", "products": 0, "rows": [], "pages": 1,
@@ -74,16 +75,28 @@ def send(db, item, transport, enabled=True):
 
 
 def provider(calls, rows=None, failure=None):
+    products = deepcopy(rows or [])
     def fake(method, url, **kwargs):
+        from urllib.parse import urlsplit
         calls.append((method, url, deepcopy(kwargs.get("payload"))))
+        path = urlsplit(url).path
         if method == "GET":
-            assert kwargs["include_total"] is True
-            return rows or [], str(len(rows or []))
+            if path.endswith("/products"):
+                return deepcopy(products), str(len(products))
+            return deepcopy(next(p for p in products if str(p["id"]) == path.rsplit("/",1)[-1]))
         if failure:
             raise failure
         assert method in {"POST", "PUT"}
         assert not any(key in kwargs["payload"] for key in ("stock", "price", "cost", "inventory_levels", "published"))
-        return remote()
+        if method == "POST":
+            value = remote()
+            value.update(deepcopy(kwargs["payload"]))
+            value["variants"] = [{**kwargs["payload"]["variants"][0],"id":980}]
+            products.append(value)
+        else:
+            value = next(p for p in products if str(p["id"]) == path.rsplit("/",1)[-1])
+            value.update(deepcopy(kwargs["payload"]))
+        return deepcopy(value)
     return fake
 
 
@@ -107,14 +120,14 @@ def test_hidden_creation_persisted_and_idempotent_no_repeat(case):
         result = send(db, item, provider(calls))
         assert result["state"] == "SUCCEEDED"
         assert result["target_product_id"] == "98" and result["target_variant_id"] == "980"
-        assert result["provider_calls"] == 2
-        assert calls[-1][2]["visibility"] == "hidden"
+        assert result["provider_calls"] == 3
+        assert next(c[2] for c in calls if c[0] == "POST")["visibility"] == "hidden"
         assert send(db, item, provider(calls))["state"] == "SUCCEEDED"
-        assert len(calls) == 2
+        assert len(calls) == 3
         second = preview(db)
         with pytest.raises(ValueError, match="envío previo"):
             send(db, second, provider(calls))
-        assert len(calls) == 2
+        assert len(calls) == 3
 
 
 def test_update_exact_external_ids_payload_excludes_variants_and_visibility(case):
@@ -130,8 +143,9 @@ def test_update_exact_external_ids_payload_excludes_variants_and_visibility(case
         assert item["blockers"] == []
         result = send(db, item, provider(calls, [row]))
         assert result["state"] == "SUCCEEDED"
-        assert calls[-1][0] == "PUT" and calls[-1][1].endswith("/products/98")
-        assert set(calls[-1][2]) == {"name", "description", "brand"}
+        written = next(c for c in calls if c[0] == "PUT")
+        assert written[1].endswith("/products/98")
+        assert set(written[2]) == {"name", "description", "brand"}
 
 
 @pytest.mark.parametrize("change", ["evidence", "capture", "expired", "revision"])
@@ -275,7 +289,7 @@ def test_capture_staleness_and_foreign_store_do_not_authorize_export(case):
         assert calls == []
 
 
-def test_unsafe_remote_visibility_or_missing_variant_receipt_is_unknown(case):
+def test_write_with_unverifiable_readback_remains_partial_and_never_verified(case):
     engine, _, calls = case
     def fake(method, url, **kwargs):
         calls.append(method)
@@ -284,7 +298,8 @@ def test_unsafe_remote_visibility_or_missing_variant_receipt_is_unknown(case):
         return {"id": 98, "visibility": "visible", "published": True}
     with Session(engine) as db:
         result = send(db, preview(db), fake)
-        assert result["state"] == "UNKNOWN" and calls == ["GET", "POST"]
+        assert result["state"] == "PARTIAL" and result["result_state"] == "PENDING_VERIFICATION"
+        assert calls == ["GET", "POST", "GET"]
 
 
 def test_get_and_mutation_routes_require_session_csrf_and_default_flags(case):
@@ -341,16 +356,17 @@ def test_actual_reviewed_editor_document_taxonomy_licence_flows_to_hidden_receip
             operation="CREATE_HIDDEN", identity_checks=sorted(service.CHECKS),
             reason="Contraste humano del documento ficticio para esta única presentación.")
         assert item["blockers"] == [] and item["state"] == "PREVIEW"
+        remote_product = {}
         def fake(method, url, **kwargs):
             calls.append(method)
             if method == "GET":
-                return [], "0"
+                return deepcopy(remote_product) if url.endswith("/products/987") else ([], "0")
             assert kwargs["payload"]["variants"] == [{"sku": "9995"}]
             assert kwargs["payload"]["visibility"] == "hidden"
-            return {"id": 987, "visibility": "hidden", "published": False,
-                    "variants": [{"id": 9870, "sku": "9995"}]}
+            remote_product.update({**deepcopy(kwargs["payload"]),"id":987,"variants":[{"id":9870,"sku":"9995"}]})
+            return deepcopy(remote_product)
         result = send(db, item, fake)
-        assert result["state"] == "SUCCEEDED" and calls == ["GET", "POST"]
+        assert result["state"] == "SUCCEEDED" and calls == ["GET", "POST", "GET"]
         assert edit_for(db).fields == saved_fields and edit_for(db).history == saved_history
         assert db.get(Dossier, IDENT).history == evidence_history
     engine.dispose()

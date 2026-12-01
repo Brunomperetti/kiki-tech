@@ -410,8 +410,6 @@ class CommercialFlow:
                     )
                 target = links[0] if links else {}
                 operation = "UPDATE_CONTENT" if target else "CREATE_HIDDEN"
-                if job.items[0]["automation"]["commercial_flow"].get("simple") and operation == "UPDATE_CONTENT" and "tags" in request["selected_fields"]:
-                    raise ValueError("Los tags de un producto existente se conservan; actualizá la previsualización")
                 receipt = prepare_submission(
                     self.db,
                     self.session,
@@ -461,8 +459,6 @@ class CommercialFlow:
                 row = next((r for r in self.job(ident).items if r["ecomm_id"] == receipt["ecomm_id"]), None)
                 if row is None or not card(self, row)["approved"]:
                     raise ValueError("Cambió una ficha o sus fuentes; revisá antes de confirmar el envío")
-                if receipt["operation"] == "UPDATE_CONTENT" and "tags" in ((receipt.get("field_plan") or {}).get("product") or {}):
-                    raise ValueError("Los tags existentes se conservan; generá una nueva previsualización")
         if (
             any(
                 r["ecomm_id"] not in selected or r["state"] != "PREVIEW"
@@ -539,8 +535,6 @@ class CommercialFlow:
                 original_row = next(r for r in job.items if r["ecomm_id"] == current["ecomm_id"])
                 if not card(self, original_row)["approved"]:
                     raise ValueError("La ficha o sus fuentes cambiaron; el envío quedó bloqueado")
-                if current["operation"] == "UPDATE_CONTENT" and "tags" in ((current.get("field_plan") or {}).get("product") or {}):
-                    raise ValueError("Los tags existentes se conservan; generá una nueva previsualización")
             if current["state"] == "PREVIEW":
                 result = send_submission(
                     self.db,
@@ -555,7 +549,8 @@ class CommercialFlow:
                 result = (
                     current  # Never repeat a persisted RUNNING/UNKNOWN/terminal result.
                 )
-            state = result["state"]
+            result_state = result.get("result_state", result["state"])
+            state = "SUCCEEDED" if result_state == "SUCCEEDED_VERIFIED" else result_state
         except (ValueError, PermissionError) as exc:
             self.db.rollback()
             state, error = "BLOCKED", str(exc)[:600]
@@ -601,6 +596,8 @@ def channel_differences(db, store, saved, links):
         "seo_title": "seo_title",
         "seo_description": "seo_description",
     }
+    from .tiendanube_consistency import equivalent, merge_tags
+    from html import escape
     comparisons = []
     for local, remote in mapping.items():
         value = snapshot["product"].get(remote)
@@ -612,7 +609,7 @@ def channel_differences(db, store, saved, links):
                 "field": local,
                 "current": ours,
                 "remote": value,
-                "different": ours != value,
+                "different": not equivalent(escape(ours or "").replace("\n","<br>") if local=="description" else ours, value, remote),
                 "comparison": "CAPTURED_VALUES_NOT_LIVE",
             }
         )
@@ -644,7 +641,7 @@ def channel_differences(db, store, saved, links):
                 "field": key,
                 "current": ours,
                 "remote": remote,
-                "different": ours != remote,
+                "different": (merge_tags(remote,ours or "")!=merge_tags("",remote)) if key=="tags" and isinstance(remote,str) else ours != remote,
                 "comparison": "CAPTURED_VALUES_NOT_LIVE",
             }
         )

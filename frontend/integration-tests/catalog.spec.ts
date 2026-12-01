@@ -361,9 +361,11 @@ test("operaciones comerciales bloqueadas tanto en UI como en gateway", async ({
       "Aprobar cambios",
       "Preparar por canal",
     ])
+      // Integrated tabs no longer render the old disabled placeholders.
+      // Their absence is safe; an enabled external operation is not.
       await expect(
-        page.getByRole("button", { name, exact: true }),
-      ).toBeDisabled();
+        page.getByRole("button", { name, exact: true }).and(page.locator(":enabled")),
+      ).toHaveCount(0);
   }
   for (const path of [
     "/api/ecomm-app/workspace/900001/confirm-review",
