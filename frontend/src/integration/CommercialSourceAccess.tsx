@@ -91,7 +91,7 @@ export function CommercialSourceAccess({
   if (!candidates.length) return null;
   return (
     <details
-      className="commercial-citations"
+      className="commercial-citations commercial-source-access"
       data-testid={`source-access-${id}`}
     >
       <summary>
@@ -103,7 +103,7 @@ export function CommercialSourceAccess({
         que una fuente sea oficial ni autoriza sus imágenes.
       </p>
       {candidates.map((c) => (
-        <section key={c.url}>
+        <section key={c.url} className="commercial-source-option">
           <b>{c.title}</b>
           <p style={{ overflowWrap: "anywhere" }}>{c.url}</p>
           <button
@@ -120,7 +120,10 @@ export function CommercialSourceAccess({
         </section>
       ))}
       {selected && (
-        <fieldset disabled={disabled || busy}>
+        <fieldset
+          className="commercial-source-form"
+          disabled={disabled || busy}
+        >
           <legend>{hostname(selected.url)}</legend>
           <label>
             Referencia de condiciones de acceso
@@ -139,7 +142,7 @@ export function CommercialSourceAccess({
               maxLength={600}
             />
           </label>
-          <label>
+          <label className="commercial-source-consent">
             <input
               type="checkbox"
               checked={consent}

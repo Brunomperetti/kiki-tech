@@ -30,6 +30,7 @@ def compare(research, case):
                 "fact_id": fact["id"],
                 "value": fact["value"],
                 "unit": fact.get("unit"),
+                **({"basis":fact["basis"]} if fact.get("basis") else {}),
                 "document_id": doc.id,
                 "document_version": doc.version,
                 "sha256": (doc.body.get("original") or {}).get("sha256"),
@@ -49,6 +50,7 @@ def compare(research, case):
             (
                 str(f["value"]).strip().casefold(),
                 str(f["unit"] or "").strip().casefold(),
+                str(f.get("basis") or "").strip().casefold(),
             )
             for f in facts
         }

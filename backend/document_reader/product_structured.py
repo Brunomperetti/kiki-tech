@@ -53,7 +53,7 @@ def selected(text, heading=None):
     parser = ProductData()
     parser.feed(text)
     dom = extract(text, heading)
-    title = heading or dom["title"]
+    title = dom["title"] or heading
     if not title and dom["microdata"]:
         title = dom["microdata"]["name"]
     matches = [
@@ -97,6 +97,14 @@ def commercial_sentences(value):
 def declarations(text, heading=None):
     products, dom = selected(text, heading)
     result = []
+    semantic = dom.get("semantic")
+    if semantic and not products:
+        result.extend(semantic["claims"])
+        for value, loc in semantic["paragraphs"]:
+            description=commercial_sentences(value)
+            if description:
+                result.append(("descripción del producto",description,loc,description))
+                break
     for product, origin in products:
         for key, label in (
             ("name", "Nombre"),
@@ -214,8 +222,12 @@ def declarations(text, heading=None):
 
 def resources(text, heading):
     """Only bounded data from the isolated reader, never DOM parsing in FastAPI."""
-    products, _ = selected(text, heading)
-    result = {"name": heading}
+    products, dom = selected(text, heading)
+    result = {"name": dom.get("title") or heading}
+    semantic=dom.get("semantic")
+    if semantic and semantic["title"] == heading:
+        for kind, values in semantic["media"].items():
+            if values:result[kind]=values[:10]
     for product, _origin in products:
         for key in ("gtin", "gtin8", "gtin12", "gtin13", "gtin14"):
             value = product.get(key)

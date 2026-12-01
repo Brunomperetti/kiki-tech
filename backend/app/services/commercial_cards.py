@@ -5,6 +5,7 @@ can review the displayed source/quotes and save selected backed fields atomicall
 """
 
 from copy import deepcopy
+from urllib.parse import urlsplit
 from types import SimpleNamespace
 
 from app.services.documental.proposals import Proposals
@@ -366,7 +367,11 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         "editorial_schema": 2 if enhanced else 1,
         "category_editorial_suggestion": suggested_editorially,
         "research_links": research_links,
-        "source_access_candidates": [c for c in search_references(row) if c.get("access_review_required") and not c.get("identity_blockers")][:6],
+        "source_access_candidates": list({c["url"]:c for c in [
+            *[c for c in search_references(row) if c.get("access_review_required") and not c.get("identity_blockers")],
+            *[{"url":d.body["source"]["reference_url"],"title":d.body.get("title","Fuente guardada"),"snippet":"Fuente registrada, sin aprobación automática"} for d in documents if d.body.get("source",{}).get("reference_url") and d.body.get("source",{}).get("review_state") in {"PENDING","REVIEWED"} and urlsplit(d.body["source"]["reference_url"]).hostname not in flow.service.queue.hosts],
+            *[{"url":m["url"],"title":"Recurso para identificación · revisar acceso","snippet":"Acceso de lectura, sin licencia comercial"} for m in media_candidates if m.get("document_id") and urlsplit(m["url"]).hostname not in flow.service.queue.hosts]
+        ]}.values())[:10],
         "media_candidates": media_candidates,
         "tag_suggestion": tag_suggestion,
         "existing_channel_link": bool(links),

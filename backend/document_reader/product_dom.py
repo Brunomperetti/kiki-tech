@@ -66,10 +66,12 @@ def extract(text, heading=None):
     soup = BeautifulSoup(text, "html.parser")
     if len(soup.find_all(True, limit=MAX_NODES + 1)) > MAX_NODES:
         raise ValueError("HTML demasiado complejo para extracción documental")
+    from .product_semantic import extract as semantic_extract
+    semantic = semantic_extract(soup)
     visible = [
         h.get_text(" ", strip=True) for h in soup.find_all("h1") if not hidden(h)
     ]
-    title = heading or (visible[0] if len(visible) == 1 else None)
+    title = (semantic["title"] if semantic else None) or heading or (visible[0] if len(visible) == 1 else None)
     products = []
     product_roots = []
     for root in soup.find_all(attrs={"itemscope": True})[:100]:
@@ -222,6 +224,7 @@ def extract(text, heading=None):
                 ):
                     attributes.append((label, literal(paragraph)))
     return {
+        "semantic": semantic,
         "title": title,
         "microdata": micro,
         "opengraph": og,

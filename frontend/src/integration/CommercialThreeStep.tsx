@@ -1,3 +1,4 @@
+import { CommercialDocumentTools } from "./CommercialDocumentTools";
 import {
   CommercialSourceAccess,
   type SourcePolicy,
@@ -1143,15 +1144,24 @@ export function CommercialThreeStep({
                 )}
               </details>
               {job && (
-                <CommercialSourceAccess
-                  job={job}
-                  id={row.ecomm_id}
-                  candidates={row.source_access_candidates || []}
-                  policies={sourcePolicies}
-                  csrf={csrf}
-                  disabled={busy || disabled || dirty.current}
-                  onChanged={() => loadCards(job)}
-                />
+                <>
+                  <CommercialDocumentTools
+                    job={job}
+                    id={row.ecomm_id}
+                    csrf={csrf}
+                    disabled={busy || disabled}
+                    onChanged={() => loadCards(job)}
+                  />
+                  <CommercialSourceAccess
+                    job={job}
+                    id={row.ecomm_id}
+                    candidates={row.source_access_candidates || []}
+                    policies={sourcePolicies}
+                    csrf={csrf}
+                    disabled={busy || disabled || dirty.current}
+                    onChanged={() => loadCards(job)}
+                  />
+                </>
               )}
               {job && (
                 <CommercialResourceReview

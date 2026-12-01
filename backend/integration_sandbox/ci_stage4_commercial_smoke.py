@@ -316,6 +316,53 @@ class Stage4Commercial(unittest.TestCase):
                 recheck(db,"https://public-synthetic.invalid/products/test/","",pin)
             self.no_editor_writes(db)
 
+    def test_semantic_saved_html_pg18_two_operators_only_one_reparse_and_no_approval(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from sqlalchemy.orm import Session
+        from app.services.documental.storage import Document,Dossier
+        from app.services.documental.local_documents import LocalDocuments
+        from app.services.documental.research import Research
+        from app.services.documental.contracts import Incorporate
+        from app.services.commercial_flow import CommercialFlow
+        from app.services.documental.catalog_automation import CatalogAutomation
+        from app.services.commercial_document_operations import operate
+        from app.api.routes.commercial_flow import CommercialDocumentAction
+        from document_reader.parser import parse
+        actor=SimpleNamespace(id=83);eid=self.ids[0]
+        raw=(Path(__file__).resolve().parents[1]/'tests/fixtures/product-h5-synthetic.html').read_bytes()
+        class NoSearch:
+            def search(self,_):raise AssertionError('No network in local reparse')
+        def make(db,session):return CatalogAutomation(db,session,NoSearch(),'fabricante-e4.invalid',network_enabled=False)
+        def reader(body):return parse(body.filename,body.content_type,body.content_base64,web_snapshot=True)
+        with patch('app.services.commercial_flow.automation',make),patch('app.services.documental.local_documents.parse_local',reader):
+            with Session(self.engine) as db:
+                original=Incorporate(kind='FILE',web_snapshot=True,expected_version=0,filename='legacy-synthetic.html',content_type='text/html',content_base64=base64.b64encode(raw).decode(),reference_url='https://fabricante-e4.invalid/legacy/',provenance_note='SYNTHETIC HTML reproduction only, not actual manufacturer evidence.',declared_consulted_at=datetime.now(timezone.utc),authorized_local_processing=True)
+                record=LocalDocuments(db,actor).incorporate(eid,original,{'identity':{},'sections':{},'claims':[],'parse_status':'INSUFFICIENT_DATA','parser_warnings':[],'parser_blockers':[]})
+                doc_id=record['incorporated_document_id'];checksum=db.get(Document,doc_id).body['original']['sha256']
+                flow=CommercialFlow(db,actor);job=flow.create(str(uuid4()),[eid],background=False,simple=True)
+                request=CommercialDocumentAction(action='REPARSE',document_id=doc_id,document_version=1,expected_job_revision=job['revision'],expected_dossier_version=Research(db,actor).dossier(eid).version,reason='SYNTHETIC human request to reprocess original, no actual approval.',confirm=True)
+            barrier=Barrier(2)
+            def compete():
+                with Session(self.engine) as db:
+                    barrier.wait(timeout=5)
+                    try:operate(CommercialFlow(db,actor),job['id'],eid,request);return 'saved'
+                    except ValueError:db.rollback();return 'conflict'
+            with ThreadPoolExecutor(max_workers=2) as pool:outcomes=list(pool.map(lambda _:compete(),range(2)))
+            self.assertCountEqual(outcomes,['saved','conflict'])
+            with Session(self.engine) as db:
+                doc=db.get(Document,doc_id)
+                self.assertEqual(doc.version,2);self.assertEqual(doc.body['original']['sha256'],checksum)
+                self.assertEqual(doc.body['source']['review_state'],'PENDING')
+                self.assertTrue(all(f['state']=='PENDING' for f in db.get(Dossier,eid).facts))
+                self.assertEqual(len(doc.body['product_resources']['image']),4)
+                current=CommercialFlow(db,actor).detail(job['id'])
+                wrong_identity=CommercialDocumentAction(action='REVIEW_IDENTITY',document_id=doc_id,document_version=2,expected_job_revision=current['revision'],expected_dossier_version=Research(db,actor).dossier(eid).version,reason='SYNTHETIC failed physical identity review; no partial approval may persist.',confirm=True)
+                with self.assertRaises(ValueError):operate(CommercialFlow(db,actor),job['id'],eid,wrong_identity)
+                self.assertEqual(db.get(Document,doc_id).version,2)
+                self.assertEqual(db.get(Document,doc_id).body['source']['review_state'],'PENDING')
+                self.no_editor_writes(db)
+
     def test_three_step_partial_twenty_cards_preserve_exceptions_and_editor_pg18(self):
         from unittest.mock import patch
         from sqlalchemy.orm import Session

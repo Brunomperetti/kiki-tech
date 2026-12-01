@@ -216,7 +216,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Content-Security-Policy", WEB_CSP)
+        self.send_header("Content-Security-Policy", WEB_CSP.replace("img-src 'none'", "img-src 'self' data:") if PRODUCTION_COMPAT else WEB_CSP)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Kiki-Environment", "local-synthetic")
         self.send_header("X-Content-Type-Options", "nosniff")

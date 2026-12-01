@@ -638,7 +638,8 @@ class CatalogAutomation:
                 "SEARCH_RESPONSE_INVALID",
                 "Las referencias exceden el límite de metadatos.",
             )
-        authorized.sort(key=lambda c: (c.get("source_role")!="MANUFACTURER_CANDIDATE",-c.get("score", 0), c["url"]))
+        from .research_strategy import source_priority
+        authorized.sort(key=lambda c: (source_priority(c),-c.get("score", 0),c["url"]))
         # Several independently matching pages may be investigated; selecting a
         # retrieval candidate never verifies its official status or its claims.
         strong = [c for c in authorized if c.get("score", 0) >= 60]
@@ -766,7 +767,7 @@ class CatalogAutomation:
         self._proposals(ident)
         return self.detail(ident)
 
-    def revisit_references(self, ident, revision, eid, selected_url=None):
+    def revisit_references(self, ident, revision, eid, selected_url=None, *, allow_completed=False):
         """Local recovery of an older blocked job; preserve all spent limits."""
         from .source_intake_queue import MAX_ATTEMPTS
         from .research_strategy import context
@@ -783,7 +784,7 @@ class CatalogAutomation:
         row = next((r for r in rows if r["ecomm_id"] == eid), None)
         if (
             not row
-            or row["state"] not in {"BLOCKED", "PENDING"}
+            or row["state"] not in ({"BLOCKED", "PENDING", "IMPORTED", "ALREADY_PRESENT"} if allow_completed and selected_url else {"BLOCKED", "PENDING"})
             or row["attempts"] >= MAX_ATTEMPTS
         ):
             raise ValueError(
@@ -809,11 +810,21 @@ class CatalogAutomation:
                 )
             )
         )
-        if row.get("document_id") and any(
+        if not allow_completed and row.get("document_id") and any(
             d.id == row["document_id"] and not is_url_reference(d) for d in docs
         ):
             raise ValueError("El lote ya tiene un original; se conserva su revisión")
+        refresh = None
+        if allow_completed and selected_url:
+            from .explicit_url_intake import _refresh_candidate, _refresh_quota, is_url_reference
+            from .storage import Dossier
+            originals=[d for d in docs if d.body.get("source",{}).get("reference_url")==selected_url and not is_url_reference(d)]
+            if originals:
+                refresh=_refresh_candidate(docs,selected_url)
+                _refresh_quota(docs,self.db.get(Dossier,eid),today=now().date())
         internal = context(self.db, eid, source, docs)
+        if refresh and not any(r["url"]==selected_url for r in internal["references"]):
+            internal["references"]=[*internal["references"],{"url":selected_url,"origin":"SAVED_ORIGINAL_EXPLICIT_UPDATE"}]
         from .source_access import permit
         permitted = []
         for ref in internal["references"]:
@@ -842,6 +853,9 @@ class CatalogAutomation:
         metadata["internal_context"] = internal
         # A different registered reference is a capture, not a refresh of the old original.
         metadata.pop("refresh_receipt", None)
+        if refresh:
+            metadata["refresh_receipt"]={"document_id":refresh.id,"document_version":refresh.version,"document_digest":refresh.digest,"document_sha256":refresh.body["original"]["sha256"]}
+        metadata["reused_original"]=False
         prior = metadata.get("search")
         if prior:
             metadata["search_history"] = [

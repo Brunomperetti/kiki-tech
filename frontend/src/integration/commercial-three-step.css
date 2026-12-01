@@ -236,3 +236,19 @@
 .commercial-secondary-tools .b-work {
   position: static;
 }
+
+.commercial-source-access, .commercial-document-tools { min-width: 0; }
+.commercial-source-option, .commercial-document { padding: 14px 0; border-bottom: 1px solid #dde5dc; min-width: 0; }
+.commercial-source-form, .commercial-document-tools fieldset { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; border: 1px solid #d2ded6; border-radius: 10px; padding: 16px; margin: 12px 0; min-width: 0; }
+.commercial-source-form label, .commercial-document-tools > label { display: grid; gap: 6px; min-width: 0; font-weight: 600; }
+.commercial-source-form input:not([type="checkbox"]), .commercial-source-form textarea, .commercial-document-tools input[type="url"], .commercial-document-tools textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: 10px; border: 1px solid #cbd8cf; border-radius: 8px; font: inherit; background: #fff; color: #24443c; }
+.commercial-source-form textarea, .commercial-document-tools textarea { min-height: 92px; resize: vertical; }
+.commercial-source-form label.commercial-source-consent, label.commercial-source-consent { display: flex; align-items: flex-start; gap: 10px; font-weight: 400; line-height: 1.5; }
+.commercial-source-consent input { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 3px; }
+.commercial-source-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+.commercial-source-url, .commercial-document blockquote { overflow-wrap: anywhere; }
+.commercial-identity-review { padding: 12px; border: 1px solid #e1cfa8; border-radius: 8px; margin-top: 12px; }
+.commercial-identification { margin: 12px 0; }
+.commercial-identification img { display: block; max-width: 240px; max-height: 240px; width: auto; height: auto; object-fit: contain; border-radius: 8px; }
+.commercial-identification figcaption { margin-top: 6px; color: #7d6538; }
+@media(max-width:640px) { .commercial-source-actions, .commercial-source-actions button { width: 100%; } .commercial-source-form { padding: 12px; } }

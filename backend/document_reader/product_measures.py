@@ -70,6 +70,8 @@ def relation(left, right):
 
 
 def compatible(field, a, b):
+    if field.startswith("nutrition.") and a.get("basis") != b.get("basis"):
+        return False
     if (a["value"], a.get("unit")) == (b["value"], b.get("unit")):
         return True
     if field not in {"presentation", "net_weight"}:
