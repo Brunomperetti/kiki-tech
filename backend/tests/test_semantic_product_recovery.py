@@ -517,3 +517,16 @@ def test_preview_transport_negotiates_raster_types_without_authorization_headers
     _,trace=fetch_preview_image(URL,HOST,resolver=Resolver())
     assert trace['width']==320 and len(accepts)==2
     assert 'image/png' in accepts[1] and 'image/jpeg' in accepts[1]
+
+
+def test_multibasis_nutrition_is_not_attached_to_the_wrong_column():
+    html = HTML.replace(
+        "<th>Cantidad</th><th>%VD</th>",
+        "<th>Por 100 g</th><th>Por porción</th>",
+    ).replace("<td>2 g</td><td>3%</td>", "<td>8 g</td><td>2 g</td>")
+    assert not any(c["field"].startswith("nutrition.") for c in read(html)["claims"])
+
+
+def test_unlabelled_extra_nutrition_value_column_is_not_assumed_to_be_daily_value():
+    html = HTML.replace("<th>%VD</th>", "<th>Otra cantidad</th>")
+    assert not any(c["field"].startswith("nutrition.") for c in read(html)["claims"])

@@ -353,14 +353,37 @@ def nutrition(soup, area, claims, sections):
             else table
         )
         original = text(context)
-        base = re.search(
-            r"(?:por\s*100\s*(?:g|ml)|porci[oó]n\s*:?\s*\d+(?:[.,]\d+)?\s*(?:g|ml))",
+        bases = list(re.finditer(
+            r"(?:por\s*100\s*(?:g|ml)\b|porci[oó]n\s*:?\s*\d+(?:[.,]\d+)?\s*(?:g|ml)\b)",
             original,
             re.I,
-        )
-        if not base:
+        ))
+        # A shared context can describe several different reference bases.
+        # Do not select a numeric column until the basis is unambiguous.
+        if len({words(b[0]).replace(" ", "").replace(":", "") for b in bases}) != 1:
             continue
-        for n, row in enumerate(table.find_all("tr", limit=50)):
+        base = bases[0]
+        rows = table.find_all("tr", limit=51)
+        if len(rows) > 50 or any(
+            c.has_attr("rowspan") or c.has_attr("colspan")
+            for r in rows for c in r.find_all(["td", "th"], recursive=False)
+        ):
+            continue
+        header = rows[0].find_all(["td", "th"], recursive=False) if rows else []
+        # Only a single quantitative column is supported. An additional
+        # percentage-of-daily-value column is not a second measurement basis.
+        if any(len(r.find_all(["td", "th"], recursive=False)) > 2 for r in rows):
+            if len(header) != 3 or not all(c.name == "th" for c in header):
+                continue
+            if not re.fullmatch(r"%\s*(?:vd|valor diario)", words(text(header[2])).strip()):
+                continue
+        if len(header) >= 2:
+            column = words(text(header[1]))
+            if "porcion" in column and "porcion" not in words(base[0]):
+                continue
+            if re.search(r"\b100\s*(?:g|ml)\b", column) and "porcion" in words(base[0]):
+                continue
+        for n, row in enumerate(rows):
             if excluded(row, modal=True):
                 continue
             cells = row.find_all(["td", "th"], recursive=False)
