@@ -230,6 +230,11 @@ export function CommercialThreeStep({
   const requestKey = useRef<{ selection: string; key: string }>();
   const completed =
     !!job && !job.items.some((r) => ["PENDING", "RUNNING"].includes(r.state));
+  // An explicitly paused research lot has no running worker. Keep its durable
+  // history intact, but allow a separate confirmed request if no send exists.
+  const pausedResearchOnly = !!job?.commercial_flow.paused &&
+    !job.commercial_flow.send_batch && !job.items.some(r => r.state === "RUNNING");
+  const blocksNewResearch = !!job && !completed && !pausedResearchOnly;
   async function api(path: string, body?: unknown) {
     const response = await request(
       path,
@@ -637,14 +642,14 @@ export function CommercialThreeStep({
               ids.size > 20 ||
               (researchProvider === "OPENAI_WEB_SEARCH" && (!researchOptions?.openai_available || ids.size > researchOptions.pilot.max_items)) ||
               job?.commercial_flow.send_batch?.state === "QUEUED" ||
-              (!!job && !completed)
+              blocksNewResearch
             }
             onClick={() => setConfirm(true)}
           >
             Completar productos
           </button>
         </div>
-        {researchOptions && <label>Investigar con <select aria-label="Proveedor de investigación" value={researchProvider} disabled={busy || (!!job && !completed)} onChange={e => setResearchProvider(e.target.value)}>
+        {researchOptions && <label>Investigar con <select aria-label="Proveedor de investigación" value={researchProvider} disabled={busy || blocksNewResearch} onChange={e => setResearchProvider(e.target.value)}>
           <option value="TAVILY">Motor documental existente</option>
           <option value="OPENAI_WEB_SEARCH" disabled={!researchOptions.openai_available}>OpenAI · búsqueda web real{!researchOptions.openai_available && " (no habilitada)"}</option>
         </select></label>}
@@ -687,8 +692,7 @@ export function CommercialThreeStep({
         )}
         {job?.commercial_flow.paused && (
           <p role="status">
-            Trabajo pausado. El presupuesto o una pausa previa requieren
-            revisión en herramientas avanzadas.
+            {pausedResearchOnly ? "Lote anterior pausado. Podés iniciar una nueva investigación con la selección actual; el lote anterior queda guardado y no se reanuda." : "Trabajo pausado. El presupuesto o una pausa previa requieren revisión en herramientas avanzadas."}
           </p>
         )}
       </section>
