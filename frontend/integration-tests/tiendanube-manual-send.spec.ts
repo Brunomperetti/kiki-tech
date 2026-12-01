@@ -58,7 +58,7 @@ async function open(page: Page, id: string) {
   expect(response.status(), await response.text()).toBe(200);
   const draft = await response.json();
   expect(draft.state, JSON.stringify(draft.blockers)).toBe("PREVIEW");
-  expect(draft.payload_preview.published).toBe(false);
+  expect(draft.payload_preview.visibility).toBe("hidden");
   expect(draft.payload_preview.seo_title).toBeUndefined();
   return { panel, draft };
 }
@@ -96,7 +96,7 @@ test("guardar, previsualizar, confirmar creación oculta y recuperar resultado s
   await page.reload();
   await page.getByRole("button", { name: "Ver Tiendanube", exact: true }).click();
   await page.getByRole("button", { name: "Cargar producto en Tiendanube", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Envíos controlados a Tiendanube" })).toContainText("Contenido enviado con confirmación");
+  await expect(page.getByRole("region", { name: "Envíos controlados a Tiendanube" })).toContainText("Contenido verificado; producto oculto");
   const current = page.getByRole("region", { name: "Envíos controlados a Tiendanube", exact: true });
   await expect(current.getByLabel("Operación", { exact: true })).toHaveValue("UPDATE_CONTENT");
   // Playwright follows the enclosing label to the enabled select for this

@@ -251,7 +251,7 @@ test("Mercedes: investigar, revisar hechos, generar propuesta, guardar y crear o
       r.ecomm_id === id && r.state === "SUCCEEDED",
   );
   expect(last).toBeTruthy();
-  expect(last.payload_preview.published).toBe(false);
+  expect(last.payload_preview.visibility).toBe("hidden");
   await expect(
     panel.getByRole("button", {
       name: "Revisar resultados del lote",

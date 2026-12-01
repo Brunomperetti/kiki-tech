@@ -48,15 +48,22 @@ def send(db, draft, transport):
 
 
 def provider(calls, rows=None, error=None):
+    products = deepcopy(rows or [])
     def transport(method, url, **kw):
+        from urllib.parse import urlsplit
         calls.append((method, kw.get("payload")))
         if method == "GET":
-            return rows or [], str(len(rows or []))
+            if urlsplit(url).path.endswith("/products"):
+                return deepcopy(products), str(len(products))
+            return deepcopy(next(p for p in products if str(p["id"]) == urlsplit(url).path.rsplit("/",1)[-1]))
         if error:
             raise error
-        assert method == "POST" and kw["payload"]["published"] is False
+        assert method == "POST" and kw["payload"]["visibility"] == "hidden"
         assert "stock" not in str(kw["payload"]) and "price" not in kw["payload"]
-        return {"id": 876, "published": False, "variants": [{"id": 8761, "sku": "2500"}]}
+        product = {**deepcopy(kw["payload"]), "id":876,
+                   "variants":[{**kw["payload"]["variants"][0],"id":8761}]}
+        products.append(product)
+        return deepcopy(product)
     return transport
 
 
@@ -73,11 +80,11 @@ def test_saved_draft_without_documentation_hidden_creation_reload_and_no_repeat(
         assert result["state"] == "SUCCEEDED" and result["target_product_id"] == "876"
         assert result["product_admin_url"].endswith("/876")
         assert EcommApiProductWorkspace(db).get("101") == before
-        assert len(calls) == 2
+        assert len(calls) == 3
     with Session(case) as db:
         assert service.get_submission(db, item["id"])["state"] == "SUCCEEDED"
         assert send(db, item, provider(calls))["state"] == "SUCCEEDED"
-        assert len(calls) == 2
+        assert len(calls) == 3
 
 
 def test_optional_description_seo_categories_evidence_not_required(case):
@@ -85,7 +92,7 @@ def test_optional_description_seo_categories_evidence_not_required(case):
         EcommApiProductWorkspace(db).save("101", {"title": "Magnesio con Potasio 30 cápsulas"}, "DRAFT", 1, session=USER)
         item = prepare(db)
         assert item["state"] == "PREVIEW"
-        assert set(item["payload_preview"]) == {"name", "published", "variants"}
+        assert set(item["payload_preview"]) == {"name", "visibility", "variants"}
 
 
 @pytest.mark.parametrize("change", ["duplicate_sku", "duplicate_ean", "invalid_gtin", "code_conflict", "combo", "sku_changed"])
@@ -180,7 +187,7 @@ def test_manual_client_allowlist_rejects_unsafe_payload_before_network(change):
     calls = []
     client = TiendanubeClient("123", "synthetic-only", user_agent="isolated test",
         writes_enabled=True, transport=provider(calls))
-    payload = {"name": {"es": "Producto"}, "published": False, "variants": [{"sku": "test"}]}
+    payload = {"name": {"es": "Producto"}, "visibility": "hidden", "variants": [{"sku": "test"}]}
     if change == "published":
         payload["published"] = True
     elif change == "extra_field":
@@ -196,10 +203,10 @@ def test_manual_client_allowlist_rejects_unsafe_payload_before_network(change):
 
 def test_manual_client_rejects_visible_or_unverifiable_success_response():
     from app.integrations.tiendanube.client import TiendanubeClient, TiendanubeError
-    payload = {"name": {"es": "Producto"}, "published": False, "variants": [{"sku": "test"}]}
+    payload = {"name": {"es": "Producto"}, "visibility": "hidden", "variants": [{"sku": "test"}]}
     for response in ({"id": 1, "published": True}, {"id": 1}, {"published": False}):
         client = TiendanubeClient("123", "synthetic-only", user_agent="isolated test",
             writes_enabled=True, transport=lambda *args, **kwargs: response)
         with pytest.raises(TiendanubeError) as failure:
             client.create_hidden_product_payload(payload)
-        assert failure.value.outcome_unknown is True
+        assert failure.value.outcome_unknown or getattr(failure.value, "verification", {}).get("state") in {"MISMATCH", "PENDING_VERIFICATION"}

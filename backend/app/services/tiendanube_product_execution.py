@@ -7,7 +7,8 @@ from copy import deepcopy
 from time import monotonic
 from sqlalchemy import select, update
 from app.database.models import ImportJobRecord
-from app.integrations.tiendanube.client import TiendanubeError, _id
+from app.integrations.tiendanube.client import TiendanubeError, TiendanubeVerificationError, TiendanubePreflightError, _id
+from app.services.tiendanube_consistency import project_plan, verification
 from app.services.tiendanube_product_fields import build_plan, read_options
 
 
@@ -45,6 +46,8 @@ def execute_plan(db, session, settings, ident, audit, item, client, *, calls):
             raise ValueError("LOCAL_EVIDENCE_CHANGED")
         plan = build_plan(db, session, settings, review["items"][0], audit["operation"],
                           audit["selected_fields"], _manual_payload(review["items"][0]))
+        if audit.get("target_snapshot") is not None:
+            plan = project_plan(plan, audit["target_snapshot"])
         if fingerprint(plan) != audit["plan_fingerprint"]:
             raise ValueError("LOCAL_EVIDENCE_CHANGED")
         db.rollback()
@@ -60,6 +63,7 @@ def execute_plan(db, session, settings, ident, audit, item, client, *, calls):
         completed = True
         return result
 
+    client.before_dispatch = validate_local
     try:
         plan = validate_local()
         if plan["options"]:
@@ -115,14 +119,33 @@ def execute_plan(db, session, settings, ident, audit, item, client, *, calls):
             checkpoint(result={"state": "SUCCEEDED", "remote_id": str(response["id"])})
             in_flight = False
             existing_images.append(response)
-        if plan["visibility"]:
-            payload = {"visibility": plan["visibility"]}
-            response = write("visibility", payload, lambda: client.write_resource(pid, "product", payload))
-            checkpoint(result={"state": "SUCCEEDED", "remote_id": str(response["id"])})
-            in_flight = False
-        return _finish(db, ident, "SUCCEEDED", calls=calls())
+        try:
+            current = client.get_product(pid)
+            checked = verification(current, plan, vid)
+            try:
+                validate_local()
+            except ValueError:
+                checked["state"]="MISMATCH"
+                checked["mismatches"].append("local_evidence")
+        except Exception:
+            checked = {"state": "PENDING_VERIFICATION", "product_id": pid,
+                       "mismatches": [], "conditional_writes_supported": False}
+        return _finish(db, ident, "SUCCEEDED", calls=calls(), verification=checked)
     except Exception as exc:
         db.rollback()
+        if isinstance(exc, TiendanubePreflightError):
+            if in_flight:
+                checkpoint(result={"state":"BLOCKED"})
+            return _finish(db, ident, "PARTIAL" if completed else "BLOCKED",
+                           error_code="REMOTE_PREFLIGHT_CHANGED", calls=calls())
+        if isinstance(exc, TiendanubeVerificationError):
+            if audit["operation"] == "CREATE_HIDDEN" and not pid:
+                pid = _id(exc.response.get("id"))
+                variants = exc.response.get("variants") or []
+                vid = _id(variants[0].get("id")) if len(variants) == 1 else None
+            checkpoint(result={"state": "SUCCEEDED", "verification": exc.verification["state"], "remote_id": str(exc.response["id"])})
+            return _finish(db, ident, "PARTIAL", error_code=exc.verification["state"],
+                           calls=calls(), verification=exc.verification)
         unknown = in_flight and (not isinstance(exc, TiendanubeError) or exc.outcome_unknown or exc.status_code >= 500)
         state = "UNKNOWN" if unknown else "PARTIAL" if completed else "FAILED" if in_flight else "BLOCKED"
         if in_flight:

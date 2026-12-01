@@ -217,6 +217,8 @@ def main():
         (directory / "production-compat-mode").write_text("isolated-only" if production_profile else "off")
         (directory / "stage3-mode").write_text("local-synthetic" if arguments.stage3 else "off")
         (directory / "stage4-mode").write_text("synthetic-commercial" if arguments.stage4 else "off")
+        if arguments.stage4 and arguments.enrichment:
+            (directory / "tn-submission-mode").write_text("offline-hidden-only")
         (directory / "enrichment-mode").write_text("offline-evidence-ai" if arguments.enrichment else "off")
         (directory / "connections-mode").write_text("offline-fixtures" if arguments.connections else "off")
         (directory / "editorial-mode").write_text("backend" if command in {"up", "browser-test"} and not (arguments.stage3 or arguments.stage4) else "manual")

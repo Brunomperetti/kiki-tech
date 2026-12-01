@@ -37,6 +37,7 @@ type Card = {
   fields: EcommEditableFields;
   current: EcommEditableFields;
   changes: Record<string, { value: unknown }>;
+  field_comparisons?: Record<string, {operation: string; origin?: string; current: unknown; proposed: unknown; evidence_ids: string[]; requires_explicit_choice: boolean; rejected: boolean}>;
   missing_fields: string[];
   category_options: { id: number; name: string; parent: number | null }[];
   category_suggestion_ids: number[];
@@ -108,6 +109,15 @@ type Receipt = {
   ecomm_id: string;
   state: string;
   operation: string;
+  catalog_detail_updated?: boolean;
+  catalog_detail_notice?: string;
+  tag_review?: {state:string;proposed:string};
+  projection_gaps?: {field:string;value:string;reason:string}[];
+  result_state?: string;
+  remote_visibility?: string;
+  result_visibility?: string;
+  verification?: {state: string; mismatches: string[]; missing_fields?:string[]; visibility?: string; actual?: {visibility?:string}};
+  target_snapshot?: Record<string, unknown>;
   target_product_id?: string;
   product_admin_url?: string;
   blockers?: string[];
@@ -115,6 +125,7 @@ type Receipt = {
   pending_operations?: unknown[];
   field_plan?: {
     product: Record<string, unknown>;
+    variant?: Record<string, unknown>;
     missing_optional?: string[];
   };
   payload_preview?: unknown;
@@ -140,7 +151,10 @@ const names: Record<string, string> = {
   media: "Imágenes y videos",
 };
 const statuses: Record<string, string> = {
-  SUCCEEDED: "Enviado",
+  SUCCEEDED_VERIFIED: "Enviado y verificado · oculto",
+  PENDING_VERIFICATION: "Enviado · lectura pendiente, no repetir",
+  MISMATCH: "Contenido remoto diferente: revisar, no repetir",
+  SUCCEEDED: "Enviado · verificación no registrada",
   PARTIAL: "Envío parcial",
   UNKNOWN: "Resultado incierto: no repetir",
   RUNNING: "Enviando",
@@ -148,6 +162,16 @@ const statuses: Record<string, string> = {
   PREVIEW: "Listo para enviar",
   BLOCKED: "Requiere atención",
 };
+
+function defaultFields(row: Card, changes = row.changes): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(changes).filter(([key]) => !row.current[key as keyof EcommEditableFields]).map(([key, value]) => [key, value.value]));
+}
+function previewValue(value: unknown): string {
+  if (typeof value === "string") return value.replace(/<br\s*\/?>/gi, "\n").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#x27;/g,"'").replace(/&amp;/g,"&");
+  if (Array.isArray(value)) return value.map(v => typeof v === "object" && v ? ("sku" in v ? `SKU: ${v.sku} · GTIN: ${v.barcode || "Pendiente"}` : JSON.stringify(v)) : String(v)).join(", ");
+  if (value && typeof value === "object") return String((value as {es?: string}).es ?? JSON.stringify(value));
+  return value == null ? "Se conserva" : String(value);
+}
 
 export function CommercialThreeStep({
   ids,
@@ -166,6 +190,7 @@ export function CommercialThreeStep({
   const [cards, setCards] = useState<Card[]>([]);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [tagChoices, setTagChoices] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [edits, setEdits] = useState<Record<string, Record<string, unknown>>>(
@@ -260,7 +285,7 @@ export function CommercialThreeStep({
     try {
       await action();
     } catch (e) {
-      if (alive.current) setError((e as Error).message);
+      if (alive.current) {setError((e as Error).message);setMessage("");}
     } finally {
       if (alive.current) setBusy(false);
     }
@@ -413,21 +438,15 @@ export function CommercialThreeStep({
         copy_revision: copyUsed[r.ecomm_id]?.revision,
         fields:
           edits[r.ecomm_id] ||
-          Object.fromEntries(
-            Object.entries(r.changes).map(([key, value]) => [key, value.value]),
-          ),
+          defaultFields(r),
         category_ids:
           categoryTouched.current.has(r.ecomm_id) ||
           (!r.approved && !r.current.tiendanube?.categories)
             ? categories[r.ecomm_id] || []
             : undefined,
-        include_suggested_tags:
-          !!r.tag_suggestion &&
-          !r.approved &&
-          !r.existing_channel_link &&
-          !edits[r.ecomm_id],
+        include_suggested_tags: tagChoices.has(r.ecomm_id),
         reason:
-          "Revisé la ficha visual, la identidad, las fuentes, las citas y los tags sugeridos para un producto nuevo; apruebo únicamente estos datos para el borrador comercial.",
+          "Revisé la ficha visual, la identidad, las fuentes, las citas y los tags sugeridos y las mejoras seleccionadas; apruebo únicamente estos datos para el borrador comercial.",
       })),
     });
     const failures = result.items.filter(
@@ -438,6 +457,7 @@ export function CommercialThreeStep({
         .filter((r: { state: string }) => r.state === "SAVED_DRAFT")
         .map((r: { ecomm_id: string }) => r.ecomm_id),
     );
+    setTagChoices(old => new Set([...old].filter(id => !savedIds.has(id))));
     setCopyUsed((old) =>
       Object.fromEntries(
         Object.entries(old).filter(([id]) => !savedIds.has(id)),
@@ -508,6 +528,7 @@ export function CommercialThreeStep({
   }
   async function prepare() {
     if (!job) return;
+    setMessage("Verificando visibilidad y contenido del destino…");
     // A completed background creation can appear in receipts before the last
     // card read sees its new link. Re-read before choosing update fields so a
     // stale new-product tag suggestion never replaces existing channel tags.
@@ -526,13 +547,14 @@ export function CommercialThreeStep({
       })),
     });
     setPreview(data);
+    setMessage("Vista previa preparada: sólo productos ocultos.");
   }
   async function send() {
     if (
       !job ||
       !preview ||
       !window.confirm(
-        `¿Enviar ${preview.items.length} fichas a los destinos mostrados? Los productos nuevos quedarán ocultos. No se modifican precios ni stock.`,
+        `¿Enviar ${preview.items.length} fichas a los destinos mostrados? Sólo se crearán o actualizarán productos ocultos. No se modifican precios ni stock.`,
       )
     )
       return;
@@ -739,14 +761,35 @@ export function CommercialThreeStep({
                   "seo_title",
                   "seo_description",
                 ].map((key) => {
-                  const value = (edits[row.ecomm_id]?.[key] ??
-                    row.fields[key as keyof EcommEditableFields]) as string;
-                  const proposed = !!row.changes[key];
+                  const preferred = row.source_choices?.find(s => s.document_id === preferredSources[row.ecomm_id]);
+                  const effectiveChanges = preferred?.changes || row.changes;
+                  const proposal = effectiveChanges[key];
+                  const proposed = !!proposal;
+                  const comparison = preferred && proposal ? {
+                    ...row.field_comparisons?.[key], current: row.current[key as keyof EcommEditableFields], proposed: proposal.value,
+                    operation: row.current[key as keyof EcommEditableFields] ? "REVISAR" : "COMPLETAR",
+                    requires_explicit_choice: !!row.current[key as keyof EcommEditableFields]
+                  } : row.field_comparisons?.[key];
+                  const selectedFields = edits[row.ecomm_id];
+                  const fieldSelected = selectedFields === undefined ? !row.current[key as keyof EcommEditableFields] : Object.prototype.hasOwnProperty.call(selectedFields,key);
+                  const value = (selectedFields === undefined ? row.fields[key as keyof EcommEditableFields] : fieldSelected ? selectedFields[key] : row.current[key as keyof EcommEditableFields]) as string;
                   return (
-                    <label key={key}>
+                    <div key={key} className="commercial-edit-field"><label htmlFor={`commercial-${row.ecomm_id}-${key}`}>
                       {names[key]}
-                      {proposed ? <small> · Propuesta</small> : null}
+                      {proposed ? <small> · {comparison?.operation || "COMPLETAR"}</small> : null}</label>
+                      {proposed && comparison?.requires_explicit_choice && <span className="commercial-field-comparison">
+                        <small>{comparison.origin === "DOCUMENTARY" ? "Versión documental anterior" : comparison.origin === "KIKI_PROVISIONAL" ? "Texto inicial de KIKI basado en el catálogo" : comparison.origin?.startsWith("HUMAN_") ? "Contenido revisado o editado por el operador" : "Procedencia del texto anterior sin trazabilidad suficiente: requiere revisión"}</small>
+                        <span>Anterior: {String(comparison.current || "Pendiente")}</span>
+                        <span>Propuesto: {String(comparison.proposed || "Pendiente")}</span>
+
+                      </span>}
+                      {proposed && <span className="commercial-field-choice"><input type="checkbox" aria-label={`Aplicar mejora ${names[key]} ${row.ecomm_id}`} disabled={busy || disabled || (row.approved && !editing.has(row.ecomm_id))} checked={fieldSelected} onChange={e => {
+                        dirty.current=true;setPreview(undefined);
+                        setEdits(old => {const next={...(old[row.ecomm_id] ?? defaultFields(row,effectiveChanges))}; if(e.target.checked)next[key]=proposal.value;else delete next[key];return {...old,[row.ecomm_id]:next};});
+                      }}/>Usar propuesta respaldada · si no se selecciona, se conserva el valor anterior</span>}
+
                       <textarea
+                        id={`commercial-${row.ecomm_id}-${key}`}
                         aria-label={`${names[key]} ${row.ecomm_id}`}
                         rows={key === "description" ? 3 : 1}
                         value={value || ""}
@@ -763,19 +806,13 @@ export function CommercialThreeStep({
                           setEdits((old) => ({
                             ...old,
                             [row.ecomm_id]: {
-                              ...Object.fromEntries(
-                                Object.entries(row.changes).map(([k, v]) => [
-                                  k,
-                                  v.value,
-                                ]),
-                              ),
-                              ...old[row.ecomm_id],
+                              ...(old[row.ecomm_id] ?? defaultFields(row, effectiveChanges)),
                               [key]: e.target.value,
                             },
                           }));
                         }}
                       />
-                    </label>
+                    </div>
                   );
                 })}
               </div>
@@ -845,13 +882,11 @@ export function CommercialThreeStep({
                 </label>
               </div>
               {!!row.tag_suggestion &&
-                !row.approved &&
-                !row.existing_channel_link && (
+                (!row.approved || editing.has(row.ecomm_id)) &&
+                (
                   <p>
                     <b>Tags sugeridos:</b> {row.tag_suggestion}.{" "}
-                    {edits[row.ecomm_id]
-                      ? "No se guardarán automáticamente si editaste texto; revisá los tags en la ficha avanzada."
-                      : "Se guardarán al aprobar esta ficha nueva."}
+                    <label className="commercial-field-choice"><input type="checkbox" aria-label={`Agregar tags aprobados ${row.ecomm_id}`} checked={tagChoices.has(row.ecomm_id)} disabled={busy || disabled} onChange={e => { dirty.current=true; setPreview(undefined);setTagChoices(old => {const next=new Set(old);if(e.target.checked)next.add(row.ecomm_id);else next.delete(row.ecomm_id);return next;});}} />Agregar estos términos conservando los tags del destino</label>
                   </p>
                 )}
               {row.current.tiendanube?.tags && (
@@ -1342,7 +1377,7 @@ export function CommercialThreeStep({
                 <p>
                   {r.operation === "CREATE_HIDDEN"
                     ? "Crear producto oculto"
-                    : `Actualizar producto ${r.target_product_id}`}
+                    : `Actualizar producto oculto ${r.target_product_id}`}
                 </p>
                 {r.operation === "CREATE_HIDDEN" ? (
                   <p>
@@ -1356,6 +1391,14 @@ export function CommercialThreeStep({
                 ) : (
                   <p>Se conservan precios, stock y campos no seleccionados.</p>
                 )}
+                <p>Visibilidad actual: {r.operation === "CREATE_HIDDEN" ? "Producto nuevo" : r.remote_visibility || "Sin verificar"} · Resultado exigido: oculto</p>
+                <dl className="commercial-payload">{Object.entries(r.field_plan?.product || (r.payload_preview as Record<string, unknown>) || {}).map(([key,value]) => <div key={key}><dt>{({name:"Título",description:"Descripción completa",brand:"Marca",categories:"Categorías",tags:"Tags finales",seo_title:"Título SEO",seo_description:"Descripción SEO",visibility:"Visibilidad",variants:"SKU y GTIN",video_url:"Video"} as Record<string,string>)[key] || key}</dt><dd>{previewValue(value)}</dd></div>)}</dl>
+                {!!Object.keys(r.field_plan?.variant || {}).length && <dl>{Object.entries(r.field_plan!.variant!).map(([key,value]) => <div key={key}><dt>{({sku:"SKU",barcode:"GTIN/EAN"} as Record<string,string>)[key] || key}</dt><dd>{previewValue(value)}</dd></div>)}</dl>}
+                {r.field_plan?.product.tags != null && <p>Tags actuales: {previewValue(r.target_snapshot?.tags || "Sin tags")} · Agregado aprobado: {cards.find(c => c.ecomm_id === r.ecomm_id)?.current.tiendanube?.tags || "Pendiente"} · Resultado: {previewValue(r.field_plan.product.tags)}</p>}
+                {r.target_snapshot && <details><summary>Datos actuales del destino que se conservan</summary><dl>{Object.entries(r.target_snapshot).filter(([k]) => !Object.prototype.hasOwnProperty.call(r.field_plan?.product || {}, k)).map(([k,v]) => <div key={k}><dt>{k}</dt><dd>{previewValue(v)}</dd></div>)}</dl></details>}
+                <p>No se modifican precios ni stock. Las imágenes sin permiso quedan pendientes y no se eliminan recursos existentes.</p>
+                {r.tag_review?.state === "REMOTE_TAGS_UNAVAILABLE" && <p role="status">No se pudieron leer los tags actuales. Se conservan sin cambios; el agregado aprobado queda pendiente. Los otros campos disponibles pueden enviarse.</p>}
+                {!!r.projection_gaps?.length && <details open><summary>Datos internos que no se enviarán en los textos</summary>{r.projection_gaps.map((g,i) => <p key={i}>{g.field}: {g.value}. {g.reason}</p>)}</details>}
                 {!!r.field_plan?.missing_optional?.length && (
                   <small>
                     Pendiente: {r.field_plan.missing_optional.join(", ")}
@@ -1379,9 +1422,12 @@ export function CommercialThreeStep({
                 r.ecomm_id}
             </b>
             <p>
-              {statuses[r.state] || r.state} · Comprobante {r.id}
+              {statuses[r.result_state || r.state] || r.result_state || r.state} · Comprobante {r.id}
               {r.target_product_id ? ` · Producto ${r.target_product_id}` : ""}
             </p>
+            {r.verification && <p>Visibilidad comprobada: {r.verification.actual?.visibility || r.verification.visibility || "Pendiente"}{r.verification.mismatches.length ? ` · Datos que difieren: ${r.verification.mismatches.join(", ")}` : ""}{r.verification.missing_fields?.length ? ` · Pendiente de lectura: ${r.verification.missing_fields.join(", ")}` : ""}</p>}
+            {r.catalog_detail_updated && <p>Destino y datos del canal actualizados con la lectura verificada.</p>}
+            {r.catalog_detail_notice && <p role="status">{r.catalog_detail_notice}</p>}
             {r.product_admin_url && (
               <a href={r.product_admin_url} target="_blank" rel="noreferrer">
                 Ver en Tiendanube

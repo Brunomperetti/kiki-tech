@@ -12,7 +12,7 @@ from app.integrations.tiendanube.client import TiendanubeError, _id
 
 PRODUCT = {"name", "description", "brand", "categories", "tags", "seo_title", "seo_description", "video_url"}
 VARIANT = {"sku", "barcode", "price", "promotional_price", "stock", "weight", "width", "height", "depth"}
-CHOICES = PRODUCT | VARIANT | {"images", "visibility"}
+CHOICES = PRODUCT | VARIANT | {"images"}
 OPTION_SOURCE = "TN_PRODUCT_OPTIONS"
 
 
@@ -207,7 +207,7 @@ def build_plan(db, session, settings, item, operation, selected, base_payload):
     visibility = None
     if operation == "CREATE_HIDDEN":
         product["name"] = deepcopy(base_payload["name"])
-        product["published"] = False
+        product["visibility"] = "hidden"
         # Creation retains its proven variant identity primitive. Additional
         # variant data go through the exact individual-variant endpoint later.
         product["variants"] = [{"sku": item["sku"]}]
@@ -215,12 +215,6 @@ def build_plan(db, session, settings, item, operation, selected, base_payload):
             product["variants"][0]["barcode"] = item["gtin_original"]
         variant.pop("sku", None)
         variant.pop("barcode", None)
-    elif "visibility" in selected and extra.get("visibility"):
-        visibility = extra["visibility"]
-        if visibility not in {"hidden", "unlisted", "visible"}:
-            raise ValueError("Visibilidad inválida")
-        if visibility == "visible" and ("price" not in variant or not any(k in variant for k in ("stock", "inventory_levels")) or int(extra["stock"]) <= 0):
-            raise ValueError("Publicar requiere precio positivo y stock positivo autorizados en este envío")
     return {"product": product, "variant": variant, "images": images, "visibility": visibility,
             "references": {"categories": [x for x in (options or {}).get("categories", []) if x["id"] in product.get("categories", [])],
                            "locations": (options or {}).get("locations", [])},

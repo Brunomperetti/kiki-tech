@@ -110,7 +110,6 @@ export function CommercialResourceReview({
   useEffect(() => {
     if (!expanded || busy) return;
     let active = true;
-    setError("");
     setAsset(undefined);
     setPreview(undefined);
     setData(undefined);
@@ -169,7 +168,7 @@ export function CommercialResourceReview({
   }
   return (
     <details
-      className="commercial-citations"
+      className="commercial-citations commercial-resource-review"
       data-testid={`resources-${id}`}
       onToggle={(e) => {
         setExpanded(e.currentTarget.open);
@@ -335,7 +334,7 @@ export function CommercialResourceReview({
             );
           })}
           {asset && (
-            <fieldset disabled={busy || disabled}>
+            <fieldset className="commercial-source-form" disabled={busy || disabled}>
               <legend>Permiso del recurso seleccionado</legend>
               <label>
                 Documento de autorización

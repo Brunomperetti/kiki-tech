@@ -381,7 +381,7 @@ def test_enhanced_copy_cites_brand_and_does_not_invent_composition():
     proposals, _ = card_proposals(facts, enhanced=True)
     assert proposals["title"]["value"] == "Barra de chocolate 80 % · Dr Cacao"
     assert "secondary:abc" in proposals["title"]["evidence_ids"]
-    assert "recetas y postres" in proposals["description"]["value"]
+    assert "recetas y postres" not in proposals["description"]["value"]  # No uncited promotional filler.
     assert "sin azúcar" not in proposals["description"]["value"]
     assert "presentation" not in proposals
     assert "manufacturer" not in proposals
@@ -454,7 +454,7 @@ def test_internal_taxonomy_does_not_mix_existing_families():
     assert fields == {"category": "Alimentos y Bebidas", "subcategory": "Dulces y Chocolates"}
 
 
-def test_simplified_tags_are_excluded_after_linking(engine, factory, monkeypatch):
+def test_simplified_tags_remain_eligible_for_explicit_additive_update_after_linking(engine, factory, monkeypatch):
     from app.services import tiendanube_product_fields
     with Session(engine) as db:
         flow = CommercialFlow(db, USER)
@@ -466,5 +466,5 @@ def test_simplified_tags_are_excluded_after_linking(engine, factory, monkeypatch
         monkeypatch.setattr(tiendanube_product_fields, "linked_products", lambda *a: [{"product_id": "123", "variant_id": "456"}])
         after = cards(flow, job["id"])["items"][0]
         assert after["approved"]
-        assert "tags" not in after["send_fields"]
+        assert "tags" in after["send_fields"]
         assert after["fields"]["tiendanube"]["tags"]

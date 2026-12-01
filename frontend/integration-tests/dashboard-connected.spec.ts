@@ -118,7 +118,7 @@ test("guardado persistente refresca cola, marca, título e historial y conserva 
   await expect(page.getByLabel("Título completo", { exact: true })).toHaveValue(
     title,
   );
-  await page.getByRole("dialog").locator(".i-source > summary").click();
+  await page.getByRole("dialog").getByText("Datos originales de Ecomm-App · Sólo lectura", { exact: true }).click();
   await page.screenshot({
     path: `artifacts/editor-2n-${info.project.name}.png`,
   });

@@ -22,7 +22,7 @@ from app.services.ecomm_api_product_workspace_service import (
 from app.services.tiendanube_product_fields import option_snapshot
 from app.core.config import get_settings
 from app.services.documental.commercial_secondary import secondary_brand, search_references, tokens
-from app.services.documental.commercial_enrichment import commercial_title, usage_clause, suggest_categories, reference_links, explicit_presentation, suggested_tags
+from app.services.documental.commercial_enrichment import commercial_title, suggest_categories, reference_links, explicit_presentation, suggested_tags
 
 
 class PendingPreview(Research):
@@ -131,14 +131,14 @@ def card_proposals(facts, *, enhanced=False):
     if brand and " ".join(tokens(brand["value"])) not in " ".join(tokens(title)):
         lines.append("Marca: " + brand["value"].rstrip(".") + ".")
         ids.append(brand["id"])
-    if enhanced:
-        usage = usage_clause(name["value"])
-        if usage:
-            lines.append(usage)
     details = proposals.get("details")
     if details:
         lines.extend(details["value"].splitlines())
         ids.extend(details["evidence_ids"])
+    if presentation and not any(explicit_presentation(line) == explicit_presentation(presentation["value"]) for line in lines):
+        lines.append("Presentación: " + presentation["value"].rstrip(".") + ".")
+        ids.append(presentation["id"])
+    lines = list(dict.fromkeys(" ".join(line.split()).rstrip(". ") + "." for line in lines if line.strip()))
     title_clauses = title.split(" · ") if enhanced else [title]
     if enhanced and "seo_keywords" not in proposals:
         keyword_values = list(dict.fromkeys([name["value"], *([brand["value"]] if brand else []), *([presentation["value"]] if distinct_presentation else [])]))
@@ -154,7 +154,21 @@ def card_proposals(facts, *, enhanced=False):
         ("short_description", "\n".join(lines[:2]), ids[:2] if brand else [name["id"]], lines[:2]),
         ("seo_description", "\n".join(lines[:2]), ids[:2] if brand else [name["id"]], lines[:2]),
     ):
-        if len(value) <= min(TEXT_LIMITS[key], 70 if key == "seo_title" else 160 if key == "seo_description" else TEXT_LIMITS[key]):
+        if key in {"short_description", "seo_description"}:
+            limit = min(TEXT_LIMITS[key], 160 if key == "seo_description" else TEXT_LIMITS[key])
+            # Short copy keeps the lead and, when space permits, ingredients
+            # and allergen cautions. Never append the full title again or copy
+            # an entire nutritional table into an SEO paragraph.
+            short_lines = []
+            first_line = lines[0] if len(lines[0]) <= limit else lead
+            candidates = [first_line] + [line for line in lines[1:] if line.startswith(("Ingredientes:", "Alérgenos:"))]
+            for line in candidates:
+                if line not in short_lines and len("\n".join([*short_lines, line])) <= limit:
+                    short_lines.append(line)
+            if not short_lines and len(lead) <= limit:
+                short_lines = [lead]
+            value, clauses, evidence_ids = "\n".join(short_lines), short_lines, list(dict.fromkeys([*ids, *title_ids]))
+        if value and len(value) <= min(TEXT_LIMITS[key], 70 if key == "seo_title" else 160 if key == "seo_description" else TEXT_LIMITS[key]):
             # Only include cited clauses; documentary details carry all their IDs.
             if key in {"short_description", "seo_description"}:
                 evidence_ids = ids
@@ -164,8 +178,17 @@ def card_proposals(facts, *, enhanced=False):
     return proposals, missing
 
 
-def fill_internal_classification(fields, selected_categories):
+def fill_internal_classification(fields, selected_categories, options=()):
     """Fill only a compatible internal classification, never join two families."""
+    if not selected_categories:
+        return
+    if selected_categories[0].get("parent") is not None:
+        if len(selected_categories)!=1:
+            return
+        parent_option=next((c for c in options if c["id"]==selected_categories[0]["parent"] and c.get("parent") is None),None)
+        if parent_option is None:
+            return
+        selected_categories=[parent_option,selected_categories[0]]
     parent = selected_categories[0]["name"].strip()
     existing_parent = str(fields.get("category") or "").strip()
     existing_child = str(fields.get("subcategory") or "").strip()
@@ -203,7 +226,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         if f["state"] in {"PENDING", "APPROVED"} and not research.blockers(item, f)
     ]
     prior_approval = (row.get("automation", {}).get("commercial_flow") or {}).get("card_approval")
-    enhanced = not prior_approval or prior_approval.get("editorial_schema") == 2
+    enhanced = True  # Recompute enrichment even for previously sent legacy cards.
     facts = captured_facts(source, eligible, enhanced=enhanced)
     secondary = None
     if not saved["fields"].get("brand") and not any(f["field"] == "brand" for f in facts):
@@ -221,11 +244,13 @@ def card(flow, row, catalog=None, *, budget_checked=False):
                 "clauses": [value],
             }
     fields = deepcopy(saved["fields"])
-    changes = {}
-    for key, value in proposed.items():
+    from .commercial_incremental import compare_fields, same
+    comparisons = compare_fields(saved["fields"], proposed, prior_approval)
+    changes = {key: value for key, value in proposed.items()
+               if not same(saved["fields"].get(key), value["value"]) and not comparisons[key]["rejected"]}
+    for key, value in changes.items():
         if not fields.get(key):
             fields[key] = deepcopy(value["value"])
-            changes[key] = value
     try:
         options = option_snapshot(flow.db, str(get_settings().tiendanube_store_id))
     except ValueError:
@@ -257,6 +282,8 @@ def card(flow, row, catalog=None, *, budget_checked=False):
             send_media.append(key)
     send_fields = ["name", "description", "brand", "sku", "barcode", "categories", "tags", "seo_title", "seo_description", *send_media]
     pending_send = []
+    if "description" in changes and saved["fields"].get("description"):
+        pending_send.append("Hay una descripción enriquecida pendiente: seleccioná la mejora para enviar sus datos; conservar el texto anterior no los incorpora al canal.")
     if len(fields.get("seo_title", "")) > 70:
         send_fields.remove("seo_title")
         pending_send.append("Título SEO: reducir a 70 caracteres antes de enviarlo")
@@ -337,12 +364,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     from app.services.tiendanube_product_fields import linked_products
     links = linked_products(flow.db, str(get_settings().tiendanube_store_id), eid)
     tag_suggestion = ""
-    if not links and not fields.get("tiendanube", {}).get("tags"):
-        tag_suggestion = suggested_tags(fields)
-    if links:
-        # Simple mode never replaces the tags of an existing remote product.
-        # The advanced explicit field workflow remains available for that.
-        send_fields = [key for key in send_fields if key != "tags"]
+    tag_suggestion = suggested_tags(fields)
     return {
         "ecomm_id": eid,
         "identity": saved["source"],
@@ -351,6 +373,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         "fields": fields,
         "current": saved["fields"],
         "changes": changes,
+        "field_comparisons": comparisons,
         "citations": citations,
         "blockers": blockers,
         "missing_fields": [k for k in TEXT_LIMITS if not fields.get(k)],
@@ -484,7 +507,7 @@ def approve(flow, ident, choices):
                     Proposals.validate_edit(key, value, ai_fields[key])
                     required.update(ai_fields[key]["evidence_ids"])
                     ai_decisions[key] = {"decision": "ACCEPTED", "value": value}
-                elif key in before["changes"]:
+                elif key in before["changes"] and value != before["current"].get(key):
                     Proposals.validate_edit(key, value, before["changes"][key])
                     required.update(before["changes"][key]["evidence_ids"])
                 else:
@@ -611,13 +634,26 @@ def approve(flow, ident, choices):
             # A human-selected real category can also classify the internal
             # draft. Never overwrite existing internal taxonomy.
             if category_ids and not unchanged_categories:
-                fill_internal_classification(merged, selected_categories)
+                fill_internal_classification(merged, selected_categories, before["category_options"])
+            if category_ids and unchanged_categories:
+                # Explicitly reselecting a stored remote pair can fill missing
+                # internal labels too; never invent an ID/name or replace a
+                # conflicting human classification.
+                selected_categories=[next((c for c in before["category_options"] if c["id"]==i),None) for i in category_ids]
+                if (1<=len(selected_categories)<=2 and all(c is not None for c in selected_categories)
+                        and (len(selected_categories)==1 or selected_categories[1]["parent"]==selected_categories[0]["id"])):
+                    fill_internal_classification(merged,selected_categories,before["category_options"])
             if choice.get("include_suggested_tags") is True:
                 tags = before.get("tag_suggestion")
-                # Never replace tags in a linked product or save words from
-                # rejected/edited identity fields that were not approved.
-                if not tags or before["existing_channel_link"] or tags != suggested_tags(merged):
-                    raise ValueError("La sugerencia de tags cambió o el producto ya tiene destino; revisá la ficha antes de aprobar")
+                # Tags cannot implicitly approve a proposed identity field
+                # that the operator left unselected. Existing reviewed aliases
+                # may be retained while the commercial title is enriched.
+                if not tags or any(
+                    before["fields"].get(key) != before["current"].get(key)
+                    and values.get(key) != before["fields"].get(key)
+                    for key in ("title", "brand")
+                ):
+                    raise ValueError("La sugerencia de tags cambió; revisá la ficha antes de aprobar")
                 merged["tiendanube"] = {**merged.get("tiendanube", {}), "tags": tags}
             if ai_decisions:
                 proposals = Proposals(atomic, flow.session)
@@ -627,6 +663,13 @@ def approve(flow, ident, choices):
             saved = EcommApiProductWorkspace(atomic).save(
                 eid, merged, "DRAFT", before["workspace_version"], session=flow.session
             )
+            from .commercial_incremental import decision_record
+            field_decisions = decision_record(
+                before["current"], values, {**before["changes"], **{k: ai_fields[k] for k in ai_decisions}},
+                before["field_comparisons"],
+                prior_approval=row["automation"]["commercial_flow"].get("card_approval"),
+                saved_fields=saved["fields"],
+            )
             current = card(flow, row, budget_checked=True)
             rows = deepcopy(job.items)
             target = next(r for r in rows if r["ecomm_id"] == eid)
@@ -635,6 +678,7 @@ def approve(flow, ident, choices):
                 "workspace_version": saved["version"],
                 "by": research.actor,
                 "fields": sorted(values),
+                "field_decisions": field_decisions,
                 "reason": choice["reason"],
                 "category_ids": category_ids,
                 "reviewed_sources_and_quotes": True,
@@ -643,6 +687,7 @@ def approve(flow, ident, choices):
                 "editorial_schema": before["editorial_schema"],
                 "copy_proposal_id": copy["id"] if ai_decisions else None,
             }
+            target["automation"]["commercial_flow"]["card_approval"]["fingerprint"] = card(flow, target, budget_checked=True)["fingerprint"]
             # _update commits only after source review + facts + fiche succeeded.
             flow.service.queue._update(job, rows, "COMMERCIAL_CARD_HUMAN_APPROVED")
             results.append(

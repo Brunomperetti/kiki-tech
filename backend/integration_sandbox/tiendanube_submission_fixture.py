@@ -31,6 +31,20 @@ def install(application, settings):
     products = []
     calls = []
     images = {}
+    def visible_result(product):
+        # Private host-controlled transport double. No application endpoint,
+        # production environment variable or real provider state is involved.
+        import json
+        from pathlib import Path
+        result=deepcopy(product)
+        control=Path("/runtime/commercial-acceptance-control.json")
+        if control.is_file() and control.stat().st_size<=2000:
+            scenario=json.loads(control.read_text())
+            if str(scenario.get("product_id"))==str(product["id"]):
+                if scenario.get("visibility") in {"hidden","visible","unlisted","unknown"}:
+                    result["visibility"]=None if scenario["visibility"]=="unknown" else scenario["visibility"]
+                    result["published"]=scenario["visibility"]=="visible"
+        return result
     def transport(method, url, **kwargs):
         path = urlsplit(url).path
         calls.append(method)
@@ -46,7 +60,7 @@ def install(application, settings):
                 raise AssertionError("Unknown synthetic product")
             pid = product["id"]
             if method == "GET" and len(parts) == 1:
-                return deepcopy(product)
+                return visible_result(product)
             if method == "GET" and parts[1:] == ["variants"]:
                 return deepcopy(product["variants"])
             if method == "GET" and parts[1:] == ["images"]:
@@ -71,13 +85,13 @@ def install(application, settings):
                                        {"id": 9902, "sku": "E4-SYNTHETIC-9104010"}]}]
             result = deepcopy(products + duplicate)
             return result, str(len(result))
-        if method != "POST" or kwargs["payload"].get("published") is not False:
+        if method != "POST" or kwargs["payload"].get("visibility") != "hidden":
             raise AssertionError("Only hidden creation is allowed")
         payload = kwargs["payload"]
         if payload["variants"][0]["sku"] in {"E4-SYNTHETIC-9104011", "E4-SYNTHETIC-9104012"}:
             raise TimeoutError("Synthetic uncertain outcome")
         ident = 5000 + len(products)
-        product = {**deepcopy(payload), "id": ident,
+        product = {**deepcopy(payload), "tags":payload.get("tags",""), "id": ident,
                    "variants": [{**payload["variants"][0], "id": ident * 10}]}
         products.append(product)
         return deepcopy(product)

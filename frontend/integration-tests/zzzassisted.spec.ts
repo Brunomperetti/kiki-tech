@@ -89,7 +89,7 @@ async function open(
   await page.getByRole("tab", { name: "IA", exact: true }).click();
   await page
     .getByRole("button", {
-      name: "Investigar y completar ficha con IA",
+      name: "Revisar fuentes y documentos existentes",
       exact: true,
     })
     .click();

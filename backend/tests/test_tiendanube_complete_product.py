@@ -36,11 +36,12 @@ def prepare(db, selected, target=None):
     return service.prepare_submission(db, USER, settings(), request_key=str(uuid4()), ecomm_id="101",
         operation="UPDATE_CONTENT" if target else "CREATE_HIDDEN", review_mode="MANUAL",
         identity_checks=sorted(service.CHECKS), reason="Revisé los campos y la autorización comercial explícita del operador.",
-        selected_fields=selected, target_product_id=target, target_variant_id="8761" if target else None)
+        selected_fields=selected, target_product_id=target, target_variant_id="8761" if target else None, transport=getattr(Provider, "current", None))
 
 
 class Provider:
     def __init__(self):
+        Provider.current = self
         self.calls, self.images = [], []
         self.product = None
         self.failure = None
@@ -58,13 +59,15 @@ class Provider:
                 return deepcopy(self.product["variants"])
             if path.endswith("/images"):
                 return deepcopy(self.images)
+            if path.endswith("/products/876"):
+                return deepcopy(self.product)
             assert kw["include_total"]
             return ([deepcopy(self.product)] if self.product else []), "1" if self.product else "0"
         if self.failure and self.failure(method, path):
             raise TiendanubeError(422)
         if method == "POST" and path.endswith("/products"):
-            assert payload["published"] is False and "visibility" not in payload
-            self.product = {**payload, "id": 876, "variants": [{**payload["variants"][0], "id": 8761}],
+            assert payload["visibility"] == "hidden" and "published" not in payload
+            self.product = {**payload, "tags":payload.get("tags",""), "id": 876, "variants": [{**payload["variants"][0], "id": 8761}],
                             "untouched": "preserve"}
             return deepcopy(self.product)
         if method == "POST" and path.endswith("/images"):
@@ -99,7 +102,7 @@ def test_complete_hidden_create_and_selected_update_preserve_unselected_data(cas
         result = send(db, item, provider)
         assert result["state"] == "SUCCEEDED", result
         assert [s["kind"] for s in result["steps"]] == ["create", "variant"]
-        assert provider.product["published"] is False
+        assert provider.product["visibility"] == "hidden"
         assert provider.product["categories"] == [10, 11] and provider.product["variants"][0]["weight"] == "0.500"
         assert provider.product["variants"][0]["barcode"] == "7794940000796"
         assert EcommApiProductWorkspace(db).get("101") == before
@@ -224,7 +227,7 @@ def test_actual_documented_image_permission_upload_and_replay_without_duplicate(
         again = service.prepare_submission(db, USER, settings(), request_key=str(uuid4()), ecomm_id=IDENT,
             operation="UPDATE_CONTENT", review_mode="MANUAL", selected_fields=["images"],
             target_product_id="876", target_variant_id="8761", identity_checks=sorted(service.CHECKS),
-            reason="Revisión humana de la misma imagen previamente enviada, sin duplicarla.")
+            reason="Revisión humana de la misma imagen previamente enviada, sin duplicarla.", transport=provider)
         result = send(db, again, provider)
         assert result["state"] == "SUCCEEDED", result
         assert result["steps"] == [] or result["steps"][0]["state"] == "SKIPPED_ALREADY_PRESENT"
@@ -262,22 +265,20 @@ def test_external_video_is_sent_only_with_current_existing_media_permission(case
         assert not any("video" in path for _, path, _ in provider.calls)
 
 
-def test_visibility_is_last_and_requires_positive_authorized_economics(case):
+def test_visibility_writes_are_always_blocked_even_with_authorized_economics(case):
     provider = Provider()
     with Session(case) as db:
         assert send(db, prepare(db, ["name"]), provider)["state"] == "SUCCEEDED"
-        saved(db, visibility="visible")
-        with pytest.raises(ValueError, match="precio positivo"):
-            prepare(db, ["visibility"], target="876")
-        options(db, provider)
-        saved(db, visibility="visible", price="1500", stock="12", location_id="loc-a",
-              price_authority="TEST responsable comercial autoriza el cambio de precio.",
-              stock_authority="TEST responsable del depósito A autoriza este stock.")
-        result = send(db, prepare(db, ["visibility", "price", "stock"], target="876"), provider)
-        assert result["state"] == "SUCCEEDED", result
-        assert [s["kind"] for s in result["steps"]] == ["variant", "visibility"]
-        assert provider.product["visibility"] == "visible"
-        assert provider.calls[-1][2] == {"visibility": "visible"}
+        saved(db, visibility="visible", price="1500", stock="12",
+              price_authority="TEST responsable autoriza precio de ensayo.",
+              stock_authority="TEST responsable autoriza stock de ensayo.")
+        before = len(provider.calls)
+        for value in ("visible", "unlisted", "hidden"):
+            saved(db, visibility=value)
+            with pytest.raises(ValueError, match="campos compatibles"):
+                prepare(db, ["visibility"], target="876")
+        assert len(provider.calls) == before
+        assert provider.product["visibility"] == "hidden"
 
 
 def test_explicit_category_removal_only_in_update(case):

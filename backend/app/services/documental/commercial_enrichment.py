@@ -112,7 +112,10 @@ def suggested_tags(fields):
         value = " ".join(value.split()).lower().replace(",", " ")
         value = " ".join(value.split())
         key = tuple(tokens(value))
-        if not key or key in seen or len(value) > 100:
+        # Indexing suggestions stay neutral. Documentary/clinical claims may
+        # appear in separately reviewed copy, never as automatic SEO tags.
+        regulated = r"\b(?:sin\s+(?:gluten|tacc|az[uú]car)|libre\s+de|org[aá]nic\w*|ecol[oó]gic\w*|certific\w*|salud\w*|cur[ae]\w*|diab[eé]t\w*|hipertens\w*|medicin\w*|adelgaz\w*|alto\s+en|bajo\s+en|fuente\s+de|rico\s+en|vegan\w*)\b"
+        if not key or key in seen or len(value) > 100 or re.search(regulated,value):
             continue
         if len(", ".join([*result, value])) > 450:
             break

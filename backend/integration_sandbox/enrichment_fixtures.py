@@ -69,7 +69,7 @@ def install_semantic_originals():
     actor=SimpleNamespace(id='SYNTHETIC_FIXTURE_SEED_NOT_HUMAN')
     with SessionLocal() as db:
         _guard(db)
-        for eid in ['9104017','9104018']:
+        for eid in ['9104015','9104016','9104017','9104018']:
             title='legacy-h5-synthetic-'+eid+'.html'
             if db.scalar(select(Document.id).where(Document.body['title'].as_string()==title)):continue
             html=template.replace('80% Puro Cacao Sin Azúcar Agregada (50g)',_name(eid)+' (250 g)').replace('Chocolate 80% · Marca de ensayo',_name(eid)).replace('Barra de 50 g','Barra de 250 g').replace('Chocolate de ensayo elaborado con cacao. Barra de 250 g para disfrutar en pequeñas porciones.','Semillas de ensayo para acompañar ensaladas y preparaciones. Presentación de 250 g.').replace('Pasta de cacao, manteca de cacao, edulcorante de ensayo.','Semillas de ensayo.').replace('Barra de chocolate presentada en envoltorio individual.','Semillas de ensayo en envase individual.').replace('Chocolate frente','Semillas frente').replace('Chocolate dorso','Semillas dorso').replace('/fotos/',f'/fotos/{eid}/')
@@ -79,6 +79,6 @@ def install_semantic_originals():
     def chunk(kind,raw):return struct.pack('!I',len(raw))+kind+raw+struct.pack('!I',zlib.crc32(kind+raw)&0xffffffff)
     raster=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!IIBBBBB',320,240,8,2,0,0,0))+chunk(b'IDAT',zlib.compress((b'\0'+b'\x40\x70\x50'*320)*240))+chunk(b'IEND',b'')
     def preview(url,hosts,**_kwargs):
-        if hosts!=HOST or not any(url.startswith(f'https://{HOST}/fotos/{eid}/') for eid in ['9104017','9104018']):raise ValueError('Only exact synthetic image candidates are available offline')
+        if hosts!=HOST or not any(url.startswith(f'https://{HOST}/fotos/{eid}/') for eid in ['9104015','9104016','9104017','9104018']):raise ValueError('Only exact synthetic image candidates are available offline')
         return raster,{'content_type':'image/png','sha256':sha256(raster).hexdigest(),'width':320,'height':240,'synthetic':True}
     source_fetch.fetch_preview_image=preview

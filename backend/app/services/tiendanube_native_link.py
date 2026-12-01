@@ -211,8 +211,6 @@ def verified_native_links(db, store, eid):
 def capture_product_detail(db, session, settings, eid, *, transport=None):
     from .tiendanube_product_fields import linked_products
     from .tiendanube_controlled_submission import _read_enabled, TiendanubeClient
-    from app.database.models import CatalogSnapshot
-
     store = _read_enabled(settings)
     targets = linked_products(db, store, eid)
     if len(targets) != 1:
@@ -227,6 +225,16 @@ def capture_product_detail(db, session, settings, eid, *, transport=None):
         transport=transport,
     )
     remote = client.get_product(target["product_id"])
+    return _store_product_detail(db,store,eid,target["product_id"],remote)
+
+
+def _store_product_detail(db,store,eid,product_id,remote,*,commit=True,submission_id=None):
+    """Same bounded detail cache, also reusable for an already verified readback."""
+    from app.database.models import CatalogSnapshot
+    from app.integrations.tiendanube.client import _id
+    product_id=_id(product_id)
+    if not isinstance(remote,dict) or str(remote.get("id"))!=product_id:
+        raise ValueError("La lectura no corresponde al destino exacto")
     allowed = {
         "id",
         "name",
@@ -258,6 +266,8 @@ def capture_product_detail(db, session, settings, eid, *, transport=None):
             "height",
             "depth",
         }
+        if not isinstance(product["variants"],list) or len(product["variants"])>100 or any(not isinstance(r,dict) for r in product["variants"]):
+            raise ValueError("Variantes de la lectura no verificables")
         product["variants"] = [
             {k: v for k, v in r.items() if k in keys} for r in product["variants"][:100]
         ]
@@ -265,7 +275,7 @@ def capture_product_detail(db, session, settings, eid, *, transport=None):
 
     if len(json.dumps(product).encode()) > 1024 * 1024:
         raise ValueError("Producto remoto excede el límite de comparación")
-    source = "TN_DETAIL:" + store + ":" + target["product_id"]
+    source = "TN_DETAIL:" + store + ":" + product_id
     row = db.scalar(
         select(CatalogSnapshot)
         .where(CatalogSnapshot.source == source)
@@ -277,9 +287,14 @@ def capture_product_detail(db, session, settings, eid, *, transport=None):
         "product": product,
         "captured_at": datetime.now(timezone.utc).isoformat(),
     }
+    if submission_id is not None:
+        data.update(verified_submission_id=submission_id,independent_manufacturer_evidence=False)
+    if row and row.payload and str(row.payload[0].get("ecomm_id"))!=str(eid):
+        raise ValueError("La captura de detalle pertenece a otra identidad")
     if row:
         row.payload = [data]
     else:
         db.add(CatalogSnapshot(source=source, payload=[data]))
-    db.commit()
+    if commit:
+        db.commit()
     return data

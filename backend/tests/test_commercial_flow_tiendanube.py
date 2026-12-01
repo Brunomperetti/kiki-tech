@@ -95,6 +95,8 @@ def test_existing_native_product_requires_human_checks_and_survives_unrelated_ed
         assert native.verified_native_links(db, "123", "101") == [
             {"product_id": "876", "variant_id": "8761"}
         ]
+        provider=Provider()
+        provider.product={"id":876,"visibility":"hidden","published":False,"name":{"es":"Magnesio con Potasio 30 cápsulas"},"brand":"Marca revisada","variants":[{"id":8761,"sku":"2500","barcode":"7794940000796"}]}
         receipt = tn.prepare_submission(
             db,
             USER,
@@ -108,6 +110,7 @@ def test_existing_native_product_requires_human_checks_and_survives_unrelated_ed
             target_variant_id="8761",
             identity_checks=sorted(tn.CHECKS),
             reason="Revisión explícita de producto nativo que no fue creado por KIKI.",
+            transport=provider,
         )
         assert receipt["state"] == "PREVIEW" and set(
             receipt["field_plan"]["product"]
@@ -210,7 +213,7 @@ def test_confirmed_batch_drains_one_receipt_per_worker_tick_and_does_not_repeat(
     runner = module.CommercialFlowRunner(lambda: Session(flow))
     assert runner.tick()
     writes = [r for r in provider.calls if r[0] != "GET"]
-    assert len(writes) == 1 and writes[0][2]["published"] is False
+    assert len(writes) == 1 and writes[0][2]["visibility"] == "hidden"
     assert not runner.tick()
     with Session(flow) as db:
         service = module.CommercialFlow(db, USER)
