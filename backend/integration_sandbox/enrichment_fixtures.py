@@ -44,6 +44,7 @@ def install():
     proposals.get_settings = commercial_cards.get_settings = lambda: settings
     proposals.call_openai = offline
     install_semantic_originals()
+    install_web_research(settings)
 
 
 def install_semantic_originals():
@@ -82,3 +83,39 @@ def install_semantic_originals():
         if HOST not in source_fetch.allowed_hosts(hosts) or not any(url.startswith(f'https://{HOST}/fotos/{eid}/') for eid in ['9104015','9104016','9104017','9104018']):raise ValueError('Only exact synthetic image candidates are available offline')
         return raster,{'content_type':'image/png','sha256':sha256(raster).hexdigest(),'width':320,'height':240,'synthetic':True}
     source_fetch.fetch_preview_image=preview
+
+
+def synthetic_web_response(identity):
+    """Native-shaped transport double, NOT a real web search or pilot approval."""
+    import json
+    from uuid import uuid4
+    url = "https://manufacturer.example.org/products/synthetic-250g"
+    fields = {"title": {"text": identity["product_name"] + " · 250 g", "citations": [url]},
+              "description": {"text": "Semillas de ensayo para ensaladas y sopas. Presentación de 250 g.", "citations": [url]},
+              "manufacturer": {"text": "Fabricante sintético de investigación", "citations": [url]},
+              "seo_title": {"text": "Semillas de ensayo para ensaladas 250 g", "citations": [url]},
+              "seo_keywords": {"text": "semillas de ensayo, ensaladas, 250 g", "citations": [url]},
+              "ingredients": {"text": "Ingredientes sin documento: no aprobar", "citations": [url]}}
+    text = json.dumps({"identity": {"name": identity["product_name"], "presentation": "250 g", "brand": None, "gtin": None}, "fields": fields, "contradictions": [], "missing": ["nutrición", "certificaciones"]}, ensure_ascii=False)
+    annotations = []
+    for key in fields:
+        start = text.index('"' + key + '"', text.index('"fields"'))
+        index = text.index(url, start)
+        annotations.append({"type": "url_citation", "url": url, "title": "SYNTHETIC SOURCE NOT DOWNLOADED", "start_index": index, "end_index": index + len(url)})
+    return {"id": "resp_SYNTHETIC_" + uuid4().hex, "status": "completed", "model": "gpt-4.1-mini", "usage": {"input_tokens": 2000, "output_tokens": 600, "total_tokens": 2600}, "output": [{"type": "web_search_call", "id": "ws_SYNTHETIC", "status": "completed", "action": {"type": "search", "sources": [{"type": "url", "url": url}]}}, {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text, "annotations": annotations}]}]}
+
+
+def install_web_research(config):
+    """Called exclusively inside guarded private fixture installation."""
+    import app.services.commercial_flow as flow
+    import app.api.routes.commercial_flow as routes
+    from app.services.documental import openai_research_workflow as workflow
+    from app.services.documental import openai_web_research as web
+    guarded = config.model_copy(update={"kiki_openai_research_enabled": True})
+    def offline(identity, settings):
+        if settings.kiki_ai_api_key != "SYNTHETIC-NOT-A-CREDENTIAL" or identity.get("ecomm_id") not in {"9104007", "9104008"}:
+            raise ValueError("Only two exact synthetic OpenAI variants are available offline")
+        return synthetic_web_response(identity)
+    offline.synthetic = True
+    web.call = offline
+    workflow.get_settings = flow.get_settings = routes.get_settings = lambda: guarded

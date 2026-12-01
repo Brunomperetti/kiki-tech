@@ -1,3 +1,4 @@
+import { CommercialWebResearch, type WebResearch } from "./CommercialWebResearch";
 import { CommercialResearchDiagnostics, type ResearchDiagnostics } from "./CommercialResearchDiagnostics";
 import { CommercialSourceBatchAccess } from "./CommercialSourceBatchAccess";
 import { CommercialDocumentTools } from "./CommercialDocumentTools";
@@ -14,6 +15,8 @@ import type { EcommEditableFields } from "../types/ecomm-app";
 
 const root = "/api/ecomm-app/workspace/commercial-flow";
 type Job = {
+  research_provider?: string;
+  openai_pilot?: { version: number; max_items: number };
   research_diagnostics?: ResearchDiagnostics;
   id: string;
   revision: number;
@@ -26,6 +29,7 @@ type Job = {
   };
 };
 type Card = {
+  web_research?: WebResearch;
   ecomm_id: string;
   fingerprint: string;
   approved: boolean;
@@ -192,6 +196,8 @@ export function CommercialThreeStep({
 }) {
   const [job, setJob] = useState<Job>();
   const [cards, setCards] = useState<Card[]>([]);
+  const [researchProvider, setResearchProvider] = useState("TAVILY");
+  const [researchOptions, setResearchOptions] = useState<{ estimated_cost_usd?: string | null; openai_available: boolean; model: string; pilot: { version: number; max_items: number }; daily_responses: number; max_tool_calls: number; max_output_tokens: number; pricing_configured: boolean }>();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tagChoices, setTagChoices] = useState<Set<string>>(new Set());
@@ -296,6 +302,7 @@ export function CommercialThreeStep({
   }
   useEffect(() => {
     alive.current = true;
+    void api(`${root}/research-options`).then(data => { if (alive.current) { setResearchOptions(data); setResearchProvider(data.default); } }).catch(() => { /* Older/demo backends do not expose paid research. */ });
     void api(root)
       .then(async (data) => {
         const previous = (data.items as Job[]).find(
@@ -403,6 +410,7 @@ export function CommercialThreeStep({
     }
     const data = await api(root, {
       request_key: requestKey.current.key,
+      research_provider: researchProvider,
       ecomm_ids: [...ids],
       background: true,
       simple: true,
@@ -627,6 +635,7 @@ export function CommercialThreeStep({
               busy ||
               !ids.size ||
               ids.size > 20 ||
+              (researchProvider === "OPENAI_WEB_SEARCH" && (!researchOptions?.openai_available || ids.size > researchOptions.pilot.max_items)) ||
               job?.commercial_flow.send_batch?.state === "QUEUED" ||
               (!!job && !completed)
             }
@@ -635,8 +644,14 @@ export function CommercialThreeStep({
             Completar productos
           </button>
         </div>
+        {researchOptions && <label>Investigar con <select aria-label="Proveedor de investigación" value={researchProvider} disabled={busy || (!!job && !completed)} onChange={e => setResearchProvider(e.target.value)}>
+          <option value="TAVILY">Motor documental existente</option>
+          <option value="OPENAI_WEB_SEARCH" disabled={!researchOptions.openai_available}>OpenAI · búsqueda web real{!researchOptions.openai_available && " (no habilitada)"}</option>
+        </select></label>}
+        {researchProvider === "OPENAI_WEB_SEARCH" && researchOptions && <p>Etapa autorizada: hasta {researchOptions.pilot.max_items} productos · {researchOptions.model} · hasta {researchOptions.max_tool_calls} llamadas web y {researchOptions.max_output_tokens} tokens de salida por producto. Cuota independiente: {researchOptions.daily_responses} respuestas/día. {researchOptions.pricing_configured ? "Costo calculado según tarifas configuradas; no es un límite de facturación." : "Tarifas pendientes: se registra el consumo real, sin inventar costo."} {researchOptions.estimated_cost_usd && ` Escenario estimado por producto: USD ${researchOptions.estimated_cost_usd} con 2.000 tokens de entrada; puede variar, no es límite de facturación.`} No se consumirá Tavily.</p>}
         {!ids.size && <p>Seleccioná productos en la tabla para comenzar.</p>}
         {ids.size > 20 && <p>Seleccioná hasta 20 productos.</p>}
+        {researchProvider === "OPENAI_WEB_SEARCH" && researchOptions && ids.size > researchOptions.pilot.max_items && <p>Primero revisá el piloto de hasta {researchOptions.pilot.max_items} productos antes de ampliar la selección.</p>}
         {confirm && (
           <div
             className="commercial-confirm"
@@ -645,7 +660,7 @@ export function CommercialThreeStep({
           >
             <p>
               Completar {ids.size} productos con datos y fuentes autorizadas. Se
-              mantienen los límites de consumo existentes. No se envía nada a la
+              mantienen las cuotas del proveedor seleccionado. OpenAI utiliza búsquedas y tokens pagos sólo si lo seleccionaste y está habilitado. No se envía nada a la
               tienda.
             </p>
             <div className="b-toolbar">
@@ -678,6 +693,14 @@ export function CommercialThreeStep({
         )}
       </section>
       {job && <CommercialResearchDiagnostics data={job.research_diagnostics} />}
+      {job?.research_provider === "OPENAI_WEB_SEARCH" && job.openai_pilot && job.openai_pilot.max_items < 20 && completed && cards.some(c => c.approved && c.web_research) && <details className="commercial-citations"><summary>Herramientas avanzadas · ampliar piloto OpenAI</summary><button disabled={busy || disabled} onClick={() => void run(async () => {
+        const next = job.openai_pilot!.max_items === 1 ? 5 : 20;
+        const reason = window.prompt(`Revisión humana del piloto auténtico antes de habilitar hasta ${next} productos (mínimo 30 caracteres):`);
+        if (!reason || !window.confirm(`¿Autorizar la etapa de hasta ${next} productos bajo las cuotas independientes de OpenAI?`)) return;
+        await api(`${root}/${job.id}/research-pilot-stage`, { expected_version: job.openai_pilot!.version, max_items: next, reason, confirm: true });
+        const options = await api(`${root}/research-options`); setResearchOptions(options); await loadCards(job);
+      })}>Revisé el piloto real · habilitar hasta {job.openai_pilot.max_items === 1 ? 5 : 20} productos</button></details>}
+
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
       <section
@@ -959,6 +982,7 @@ export function CommercialThreeStep({
                   información disponible.
                 </p>
               )}
+              {row.web_research && <CommercialWebResearch data={row.web_research} />}
               {!!row.research_warnings?.length && (
                 <p role="status">
                   Investigación parcial:{" "}

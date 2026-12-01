@@ -50,6 +50,7 @@ class Create(Strict):
     confirm: Literal[True]
     background: bool = True
     simple: bool = False
+    research_provider: Literal["TAVILY", "OPENAI_WEB_SEARCH"] | None = None
 
 
 class Step(Strict):
@@ -69,9 +70,44 @@ def create(
     return execute(
         db,
         lambda: CommercialFlow(db, session).create(
-            str(body.request_key), body.ecomm_ids, background=body.background, simple=body.simple
+            str(body.request_key), body.ecomm_ids, background=body.background, simple=body.simple, research_provider=body.research_provider
         ),
     )
+
+
+@router.get("/research-options")
+def research_options(db: Session = Depends(get_db), session=Depends(require_session)):
+    from app.services.documental.openai_research_workflow import pilot
+    config = get_settings()
+    import json
+    from app.database.models import CatalogSnapshot
+    from sqlalchemy import select
+    from app.services.documental.source_intake_queue import now
+    from app.services.documental.openai_web_research import cost
+    record = db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == "OAIWEB_QUOTA:" + now().date().isoformat()))
+    try:
+        pricing = json.loads(config.kiki_openai_research_pricing_json)
+    except (ValueError, TypeError):
+        pricing = {}
+    estimated = cost({"input_tokens": 2000, "output_tokens": config.kiki_openai_research_max_output_tokens, "search_calls": config.kiki_openai_research_max_tool_calls, "web_tool_calls": config.kiki_openai_research_max_tool_calls}, pricing, model=config.kiki_openai_research_model or config.kiki_ai_model)
+    return {"estimated_cost_usd": estimated["usd"], "estimate_notice": "Escenario de 2.000 tokens de entrada; no es límite de facturación. Contexto web y consumo real pueden variar.", "quota_used": record.payload[0] if record else {}, "quota_day": now().date().isoformat() + " UTC", "default": config.kiki_commercial_research_provider, "openai_available": bool(config.kiki_openai_research_enabled and config.kiki_ai_enabled and config.kiki_ai_api_key.strip()),
+            "pilot": pilot(db), "model": config.kiki_openai_research_model or config.kiki_ai_model,
+            "daily_responses": config.kiki_openai_research_daily_responses, "max_tool_calls": config.kiki_openai_research_max_tool_calls,
+            "max_output_tokens": config.kiki_openai_research_max_output_tokens, "independent_from_tavily": True,
+            "automatic_paid_retries": False, "pricing_configured": config.kiki_openai_research_pricing_json != "{}"}
+
+
+class ResearchPilotStage(Strict):
+    expected_version: int = Field(ge=0)
+    max_items: Literal[5, 20]
+    reason: str = Field(min_length=30, max_length=600)
+    confirm: Literal[True]
+
+
+@router.post("/{job_id}/research-pilot-stage")
+def research_pilot_stage(job_id: UUID, body: ResearchPilotStage, db: Session = Depends(get_db), session=Depends(require_operator)):
+    from app.services.documental.openai_research_workflow import promote
+    return execute(db, lambda: promote(CommercialFlow(db, session), str(job_id), body.expected_version, body.max_items, body.reason))
 
 
 @router.get("/{job_id}")

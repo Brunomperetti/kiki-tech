@@ -110,8 +110,8 @@ def _summary(job, document_versions=None):
         "counts": counts,
         "coverage": {
             "total_variants": len(job.items),
-            "documents_recorded": counts["IMPORTED"] + counts["ALREADY_PRESENT"],
-            "without_recorded_document": counts["PENDING"] + counts["RUNNING"] + counts["BLOCKED"],
+            "documents_recorded": sum(bool(r.get("document_id")) and r["state"] in {"IMPORTED", "ALREADY_PRESENT"} for r in job.items),
+            "without_recorded_document": sum(not r.get("document_id") and r["state"] != "CANCELLED" for r in job.items),
             "cancelled": counts["CANCELLED"],
             "completed_steps": sum(counts[state] for state in DONE),
             "facts_approved_by_operation": 0,
@@ -426,6 +426,11 @@ class SourceIntakeQueue:
         changed = False
         for row in items:
             if row["state"] != "RUNNING" or not _claim_expired(row, instant):
+                continue
+            if row.get("automation", {}).get("research_provider") == "OPENAI_WEB_SEARCH":
+                from .openai_research_workflow import recover_row
+                recover_row(self.db, row)
+                changed = True
                 continue
             try:
                 check_research_identity(row, sources(self.db))

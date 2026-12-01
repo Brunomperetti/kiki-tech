@@ -259,3 +259,6 @@
 .commercial-card-fields>.commercial-edit-field{align-content:start}
 
 .commercial-card-grid > [data-testid="source-batch-access"] { grid-column: 1 / -1; }
+
+.commercial-web-research { min-width: 0; overflow-wrap: anywhere; }
+.commercial-web-research a { word-break: break-word; }

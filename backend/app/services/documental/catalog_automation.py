@@ -749,7 +749,10 @@ class CatalogAutomation:
         return self.queue.detail(ident)
 
     def step(self, ident, revision, *, explicit_importer=import_explicit_url):
-        self._job(ident)
+        job = self._job(ident)
+        if job.items[0].get("automation", {}).get("research_provider") == "OPENAI_WEB_SEARCH":
+            from .openai_research_workflow import step
+            return step(self, ident, revision)
 
         def guarded_importer(*args, **kwargs):
             self._before_network()

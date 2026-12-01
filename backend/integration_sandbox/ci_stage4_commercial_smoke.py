@@ -664,6 +664,79 @@ class Stage4Commercial(unittest.TestCase):
             self.assertEqual(registry(db)[1][0]["version"], 1)
             self.no_editor_writes(db)
 
+    def test_openai_cited_candidates_persist_without_originals_and_editor_cas_pg18(self):
+        from unittest.mock import patch
+        from sqlalchemy import select, func
+        from sqlalchemy.orm import Session
+        from app.database.models import CatalogSnapshot
+        from app.services.documental import openai_research_workflow as workflow
+        from app.services.documental.storage import Document
+        from app.services.commercial_flow import CommercialFlow
+        from app.services.commercial_cards import cards, approve
+        from integration_sandbox.enrichment_fixtures import synthetic_web_response
+        actor = SimpleNamespace(id=83)
+        config = self.settings.model_copy(update={"kiki_ai_enabled": True, "kiki_ai_api_key": "SYNTHETIC-NOT-A-CREDENTIAL", "kiki_openai_research_enabled": True})
+        with patch.object(workflow, "get_settings", lambda: config):
+            with Session(self.engine) as db:
+                flow = CommercialFlow(db, actor)
+                job = flow.create(str(uuid4()), [self.ids[0]], background=False, simple=True, research_provider="OPENAI_WEB_SEARCH")
+                workflow.step(flow.service, job["id"], job["revision"], client=lambda identity, _: synthetic_web_response(identity))
+                preview = cards(flow, job["id"])["items"][0]
+                self.assertFalse(preview["web_research"]["original_archived"])
+                self.assertEqual(db.scalar(select(func.count()).select_from(Document)), 0)
+                decision = {"ecomm_id": self.ids[0], "expected_fingerprint": preview["fingerprint"], "fields": {k: v["value"] for k, v in preview["changes"].items()}, "reason": "SYNTHETIC human ordinary-field review of native-shaped cited candidates, not an authentic web pilot."}
+            barrier = Barrier(2)
+            def review():
+                with Session(self.engine) as db:
+                    barrier.wait(timeout=10)
+                    return approve(CommercialFlow(db, actor), job["id"], [decision])["items"][0]["state"]
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                states = list(pool.map(lambda _: review(), range(2)))
+            self.assertCountEqual(states, ["SAVED_DRAFT", "CONFLICT"])
+            with Session(self.engine) as db:
+                self.assertEqual(db.scalar(select(func.count()).select_from(Document)), 0)
+                self.assertEqual(len(list(db.scalars(select(CatalogSnapshot).where(CatalogSnapshot.source.startswith("OAIWEB:"))))), 1)
+                self.assertEqual(cards(CommercialFlow(db, actor), job["id"])["items"][0]["fields"]["description"], "Semillas de ensayo para ensaladas y sopas. Presentación de 250 g.")
+
+    def test_openai_independent_quota_single_reservation_and_restart_pg18(self):
+        from unittest.mock import patch
+        from sqlalchemy import select
+        from sqlalchemy.orm import Session
+        from app.database.models import CatalogSnapshot
+        from app.services.documental import openai_research_workflow as workflow
+        from app.services.commercial_flow import CommercialFlow
+        from integration_sandbox.enrichment_fixtures import synthetic_web_response
+        config = self.settings.model_copy(update={"kiki_ai_enabled": True, "kiki_ai_api_key": "SYNTHETIC-NOT-A-CREDENTIAL", "kiki_openai_research_enabled": True})
+        with patch.object(workflow, "get_settings", lambda: config):
+            with Session(self.engine) as db:
+                flow = CommercialFlow(db, self.actor)
+                job = flow.create(str(uuid4()), [self.ids[0]], background=False, simple=True, research_provider="OPENAI_WEB_SEARCH")
+            calls, barrier = [], Barrier(2)
+            def compete():
+                with Session(self.engine) as db:
+                    barrier.wait(timeout=10)
+                    flow = CommercialFlow(db, self.actor)
+                    def provider(identity, _):
+                        calls.append(1)
+                        return synthetic_web_response(identity)
+                    try:
+                        return workflow.step(flow.service, job["id"], job["revision"], client=provider)["items"][0]["state"]
+                    except ValueError:
+                        db.rollback()
+                        return "CONCURRENT_REJECTED"
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                states = list(pool.map(lambda _: compete(), range(2)))
+            self.assertEqual(len(calls), 1)
+            self.assertIn("CONCURRENT_REJECTED", states)
+            with Session(self.engine) as db:
+                quota = db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source.startswith("OAIWEB_QUOTA:")))
+                self.assertEqual(quota.payload[0]["responses_reserved"], 1)
+                flow = CommercialFlow(db, self.actor)
+                later = flow.create(str(uuid4()), [self.ids[0]], background=False, simple=True, research_provider="OPENAI_WEB_SEARCH")
+                replay = workflow.step(flow.service, later["id"], later["revision"], client=lambda *_: self.fail("No paid retry after restart/cache"))
+                self.assertTrue(replay["items"][0]["automation"]["openai_cache_reused"])
+                self.no_editor_writes(db)
+
     def setUp(self):
         if MODE not in {"ci", "local"} or not TARGET:
             raise RuntimeError("Use guarded module entry point; no arbitrary database")

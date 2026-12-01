@@ -53,8 +53,19 @@ class CommercialFlow:
             raise ValueError("El lote no pertenece a Preparar fichas comerciales")
         return job
 
-    def create(self, key, ids, *, background, simple=False):
+    def create(self, key, ids, *, background, simple=False, research_provider=None):
+        selected = research_provider or getattr(get_settings(), "kiki_commercial_research_provider", "TAVILY")
+        if selected not in {"TAVILY", "OPENAI_WEB_SEARCH"}:
+            raise ValueError("Proveedor de investigación no permitido")
+        if selected == "OPENAI_WEB_SEARCH":
+            from .documental.openai_research_workflow import settings, pilot
+            config = settings()
+            if len(ids) > min(config.kiki_openai_research_max_items, pilot(self.db)["max_items"]):
+                raise ValueError("El piloto OpenAI permite inicialmente un producto; revisar y habilitar las etapas 5 y 20")
         result = self.service.create(key, ids, **({"allow_shared_code_candidates":True} if simple else {}))
+        job = self.service._job(result["id"], locked=True)
+        from .documental.openai_research_workflow import initialize
+        initialize(self.service, job, selected)
         job = self.service._job(result["id"], locked=True)
         if not job.items[0]["automation"].get("commercial_flow"):
             rows = deepcopy(job.items)
@@ -68,7 +79,7 @@ class CommercialFlow:
                     "simple": simple is True,
                 }
             self.service.queue._update(job, rows, "COMMERCIAL_FLOW_AUTHORIZED")
-        if simple:
+        if simple and selected != "OPENAI_WEB_SEARCH":
             self.alternative_sources(job.id)
             from .commercial_enrichment_operations import collect_documents
             collect_documents(self, job.id, ids)
@@ -158,6 +169,8 @@ class CommercialFlow:
         if self.paused(job):
             raise ValueError("El lote está pausado; no se consultó ningún proveedor")
         result = self.service.step(ident, revision)
+        if job.items[0]["automation"].get("research_provider") == "OPENAI_WEB_SEARCH":
+            return self.detail(ident)
         if simple and next_id:
             from .commercial_enrichment_operations import collect_documents
             collect_documents(self, ident, [next_id])
@@ -198,10 +211,20 @@ class CommercialFlow:
         )
         report["search_daily_limit"] = self.service.daily_search_limit
         report["search_batch_limit"] = self.service.max_search_requests
+        report["research_provider"] = job.items[0]["automation"].get("research_provider", "TAVILY")
+        if report["research_provider"] == "OPENAI_WEB_SEARCH":
+            from .documental.openai_research_workflow import pilot
+            report["openai_pilot"] = pilot(self.db)
+            report["openai_limits"] = {k: getattr(get_settings(), "kiki_openai_research_" + k) for k in ("daily_responses", "daily_tool_calls", "daily_output_tokens", "max_tool_calls", "max_output_tokens")}
+            report["paid_ai_enabled"] = True
+            report["search_daily_limit"] = report["search_batch_limit"] = None
+            report["tavily_limits_apply"] = False
         report["actual_monetary_cost"] = None
         report["cost_notice"] = (
             "Se miden intentos reservados; costo monetario depende del plan del proveedor. No hay llamadas OpenAI automáticas."
         )
+        if report["research_provider"] == "OPENAI_WEB_SEARCH":
+            report["cost_notice"] = "OpenAI: consumo real por comprobante y cálculo con tarifas configuradas; no es una factura ni un límite monetario garantizado. Sin consumo Tavily."
         return report
 
     def listing(self):
