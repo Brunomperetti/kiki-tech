@@ -39,11 +39,27 @@ def compare_fields(current, proposed, approval=None):
     return result
 
 
-def decision_record(current, values, proposals, comparisons):
-    result = {}
+def decision_record(current, values, proposals, comparisons, *, prior_approval=None, saved_fields=None):
+    prior = (prior_approval or {}).get("field_decisions", {})
+    final = {**current, **values} if saved_fields is None else saved_fields
+    # Preserve historical decisions only while the exact saved value survives.
+    # This is provenance, not authorization to reuse a revoked fact.
+    result = {
+        key: deepcopy(record)
+        for key, record in prior.items()
+        if record.get("saved_digest") == digest(current.get(key))
+        and record.get("saved_digest") == digest(final.get(key))
+    }
     for key in set(proposals) | set(values):
         proposal = proposals.get(key)
-        saved = values.get(key, current.get(key))
+        saved = final.get(key)
+        if key in result and same(saved, current.get(key)):
+            # An unrelated edit must not erase a retained proposal or the
+            # provenance of already accepted text. A newly rejected proposal
+            # replaces only the rejection marker, not the origin of that text.
+            if proposal is not None and not same(saved, proposal["value"]):
+                result[key]["rejected_proposal"] = digest(proposal)
+            continue
         accepted = (
             proposal is not None
             and key in values

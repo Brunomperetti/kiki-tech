@@ -531,3 +531,55 @@ def test_unknown_remote_tags_are_omitted_without_blocking_other_approved_fields(
     assert result["tag_review"]["state"] == "REMOTE_TAGS_UNAVAILABLE"
     assert "tags" in result["missing_optional"]
     assert "tags" not in remote or remote["tags"] is None
+
+
+def test_incremental_approval_preserves_rejection_and_accepted_provenance():
+    current = {"description": "Texto humano anterior", "title": "Título anterior", "brand": ""}
+    proposals = {
+        "description": {"value": "Descripción propuesta", "evidence_ids": ["fact:d"]},
+        "title": {"value": "Título documentado", "evidence_ids": ["fact:t"]},
+    }
+    values = {"title": "Título documentado"}
+    first = decision_record(current, values, proposals, compare_fields(current, proposals))
+    saved = {**current, **values}
+    later = {"brand": {"value": "Marca de prueba", "evidence_ids": ["fact:b"]}}
+    second = decision_record(
+        saved, {"brand": "Marca de prueba", "title": saved["title"]}, later,
+        compare_fields(saved, later), prior_approval={"field_decisions": first},
+    )
+    assert second["description"] == first["description"]
+    assert second["title"] == first["title"]
+    assert compare_fields(saved, proposals, {"field_decisions": second})["description"]["rejected"]
+    # A changed proposal must be reviewed, not silently suppressed.
+    newer = {"description": {**proposals["description"], "evidence_ids": ["fact:new"]}}
+    assert not compare_fields(saved, newer, {"field_decisions": second})["description"]["rejected"]
+    # A different stored value invalidates its prior provenance.
+    third = decision_record(saved, {}, {}, {}, prior_approval={"field_decisions": second},
+                            saved_fields={**saved, "title": "Edición posterior"})
+    assert "title" not in third
+
+
+def test_second_card_approval_retains_unchanged_field_decisions(engine, factory):
+    with Session(engine) as db:
+        editor = EcommApiProductWorkspace(db)
+        initial = editor.get(IDENT)
+        baseline = {**initial["fields"], "description": "Texto humano anterior"}
+        editor.save(IDENT, baseline, "DRAFT", initial["version"], session=USER)
+        flow = CommercialFlow(db, USER)
+        job = flow.create(str(uuid4()), [IDENT], background=False, simple=True)
+        flow.step(job["id"], job["revision"])
+        row = cards(flow, job["id"])["items"][0]
+        values = {k: v["value"] for k, v in row["changes"].items() if k != "description"}
+        assert "description" in row["changes"] and "title" in values
+        result = approve(flow, job["id"], [decision(row, fields=values)])
+        assert result["items"][0]["state"] == "SAVED_DRAFT", result
+        first = deepcopy(flow.service._job(job["id"]).items[0]["automation"]["commercial_flow"]["card_approval"]["field_decisions"])
+        row = cards(flow, job["id"])["items"][0]
+        assert row["current"]["description"] == baseline["description"]
+        assert "description" not in row["changes"]
+        result = approve(flow, job["id"], [decision(row, fields={"title": row["current"]["title"]})])
+        assert result["items"][0]["state"] == "SAVED_DRAFT", result
+        second = flow.service._job(job["id"]).items[0]["automation"]["commercial_flow"]["card_approval"]["field_decisions"]
+        assert second["description"] == first["description"]
+        assert second["title"] == first["title"]
+        assert "description" not in cards(flow, job["id"])["items"][0]["changes"]

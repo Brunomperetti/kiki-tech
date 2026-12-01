@@ -664,7 +664,12 @@ def approve(flow, ident, choices):
                 eid, merged, "DRAFT", before["workspace_version"], session=flow.session
             )
             from .commercial_incremental import decision_record
-            field_decisions = decision_record(before["current"], values, before["changes"], before["field_comparisons"])
+            field_decisions = decision_record(
+                before["current"], values, {**before["changes"], **{k: ai_fields[k] for k in ai_decisions}},
+                before["field_comparisons"],
+                prior_approval=row["automation"]["commercial_flow"].get("card_approval"),
+                saved_fields=saved["fields"],
+            )
             current = card(flow, row, budget_checked=True)
             rows = deepcopy(job.items)
             target = next(r for r in rows if r["ecomm_id"] == eid)
