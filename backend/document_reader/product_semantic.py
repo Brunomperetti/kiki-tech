@@ -91,6 +91,21 @@ def excluded(node, *, modal=False):
     return False
 
 
+def navigation_text(node):
+    """Reject controls and link-only prose, without excluding inline references."""
+    if node.find_parent(["a", "button"]) or node.get("role") in {"navigation", "button"}:
+        return True
+    value = words(text(node)).strip(" .:!¡?¿")
+    if re.match(
+        r"^(?:volver (?:al|a la|a los|a las)|regresar (?:al|a la)|(?:back|return) to|"
+        r"ver (?:todos|todas|mas productos|el catalogo)|(?:agregar|anadir) al carrito|"
+        r"add to cart|comprar ahora|buy now)\b", value
+    ):
+        return True
+    controls = node.find_all(["a", "button"], limit=30)
+    return bool(controls and value == words(" ".join(text(c) for c in controls)).strip(" .:!¡?¿"))
+
+
 def tokens(value):
     return set(re.findall(r"[a-z0-9]+", words(value))) - {
         "de",
@@ -144,6 +159,7 @@ def extract(soup):
             n
             for n in area.find_all(["p", "div", "li"], limit=600)
             if not excluded(n)
+            and not navigation_text(n)
             and not n.find(["p", "div", "li"])
             and 20 <= len(text(n)) <= 1500
         ]
@@ -204,8 +220,9 @@ def extract(soup):
     if measures:
         literal = title[measures[0].start() : measures[0].end()]
         claims.append(("Presentación", literal, path, title))
+    following = {id(n) for n in head.find_all_next(["p", "div", "li", "dt"], limit=2000)}
     for i, node in enumerate(area.find_all(["p", "div", "li", "dt"], limit=1000)):
-        if excluded(node) or node.find(["p", "div", "li", "table", HEADS]):
+        if excluded(node) or navigation_text(node) or node.find(["p", "div", "li", "table", HEADS]):
             continue
         value = text(node)
         if not 1 <= len(value) <= 1500:
@@ -249,8 +266,12 @@ def extract(soup):
             sections[loc] = value
             claims.append((section_label, value, loc, value))
             continue
-        if len(value) >= 20 and not sep and node.name in {"p", "div", "li"}:
-            paragraphs.append((value, loc))
+        if len(value) >= 20 and not sep and node.name in {"p", "div", "li"} and id(node) in following:
+            # Prefer the text within the heading's nearest product container.
+            # The main area can include a breadcrumb or unrelated introductory copy.
+            ancestors = {id(p) for p in node.parents}
+            distance = next((n for n, p in enumerate(head.parents) if id(p) in ancestors), 100)
+            paragraphs.append((distance, value, loc))
     # Lists and tables stay within the selected area, never an arbitrary modal.
     for i, row in enumerate(area.find_all("tr", limit=100)):
         if excluded(row):
@@ -295,7 +316,7 @@ def extract(soup):
     return {
         "title": title,
         "claims": claims,
-        "paragraphs": paragraphs[:8],
+        "paragraphs": [(value, loc) for _, value, loc in sorted(paragraphs, key=lambda p: p[0])[:8]],
         "media": media,
         "sections": sections,
         "area": area,

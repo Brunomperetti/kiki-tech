@@ -530,3 +530,21 @@ def test_multibasis_nutrition_is_not_attached_to_the_wrong_column():
 def test_unlabelled_extra_nutrition_value_column_is_not_assumed_to_be_daily_value():
     html = HTML.replace("<th>%VD</th>", "<th>Otra cantidad</th>")
     assert not any(c["field"].startswith("nutrition.") for c in read(html)["claims"])
+
+
+def test_navigation_before_and_after_heading_never_becomes_description():
+    html = HTML.replace(
+        '<section class="detalle">',
+        '<div><a href="/catalogo">Volver al listado de productos</a></div>'
+        '<div>Texto introductorio general de la tienda que no describe el producto.</div>'
+        '<section class="detalle">',
+    ).replace(
+        "(50g)</h5>",
+        '(50g)</h5><div><a href="/all">Browse all our products</a></div>'
+        '<p>Volver al listado de productos</p>',
+    )
+    claims = read(html)["claims"]
+    descriptions = [c for c in claims if c["field"] == "product_description"]
+    assert descriptions and descriptions[0]["value"].startswith("Chocolate de ensayo")
+    assert "Volver al listado" not in repr(descriptions)
+    assert "Browse all" not in repr(descriptions)
