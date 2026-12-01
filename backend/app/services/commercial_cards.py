@@ -246,6 +246,9 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         if secondary:
             facts.append(secondary)
     proposed, missing = card_proposals(facts, enhanced=enhanced)
+    from .documental.openai_research_workflow import proposals as web_proposals
+    web_fields, web_info = web_proposals(row, source)
+    proposed.update(web_fields)
     # A name alone can support a partial title, never an inferred presentation.
     if "title" not in proposed and source.get("product_name"):
         value = source["product_name"]
@@ -340,6 +343,9 @@ def card(flow, row, catalog=None, *, budget_checked=False):
             url=doc.body["source"].get("reference_url"),
             source_pending=doc.body["source"].get("review_state") == "PENDING",
         )
+    for key, field in web_fields.items():
+        for url in field["citations"]:
+            citations.append({"id": field["evidence_ids"][0], "field": key, "value": field["value"], "quote": "Contenido candidato generado con cita nativa; no es una transcripción de un original archivado", "location": "OPENAI_WEB_RESEARCH · " + web_info["response_id"], "url": url, "source_pending": True, "web_research": True})
     if secondary:
         for ref in secondary["references"]:
             citations.append({
@@ -361,6 +367,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
             "proposed": proposed,
             "categories": options["categories"],
             "send_media": send_media,
+            **({"web_research": web_info["fingerprint"]} if web_info else {}),
         }
     )
     approval = (row.get("automation", {}).get("commercial_flow") or {}).get(
@@ -379,6 +386,9 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     tag_suggestion = suggested_tags(fields)
     return {
         "ecomm_id": eid,
+        "web_research": web_info,
+        "web_field_ids": [i for f in web_fields.values() for i in f["evidence_ids"]],
+        "web_proposals": web_fields,
         "approval_changed_fields": (prior_approval or {}).get("changed_fields"),
         "identity": saved["source"],
         "workspace_version": saved["version"],
@@ -591,12 +601,31 @@ def approve(flow, ident, choices):
                 - {f["id"] for f in authorized}
                 - {f["id"] for f in captured_facts(sources(flow.db)[eid], [], enhanced=before["editorial_schema"] == 2)}
                 - ({before["secondary"]["id"]} if before.get("secondary") else set())
+                - set(before.get("web_field_ids", []))
             ):
                 raise ValueError(
                     "Un dato no conserva respaldo válido después de la revisión"
                 )
             merged = deepcopy(before["current"])
             merged.update(values)
+            # One explicit human card decision accepts ordinary cited candidates;
+            # it does not verify source, create documentary facts or grant rights.
+            web_decisions = {}
+            for key, web_candidate in before.get("web_proposals", {}).items():
+                changed_with_support = key in values and any(i in required for i in web_candidate["evidence_ids"])
+                retained_with_same_support = merged.get(key) == web_candidate["value"] == before["current"].get(key)
+                if not changed_with_support and not retained_with_same_support:
+                    continue
+                web_decisions[key] = {"value": merged[key], "citations": web_candidate["citations"], "response_id": before["web_research"]["response_id"], "provenance": "HUMAN_REVIEWED_OPENAI_WEB_CANDIDATE", "verified_documentary_fact": False, "values_retained": retained_with_same_support}
+
+            if web_decisions:
+                references = deepcopy(merged.get("sources", []))
+                for url in dict.fromkeys(u for decision in web_decisions.values() for u in decision["citations"]):
+                    if not any(r.get("url") == url for r in references):
+                        if len(references) >= 20:
+                            raise ValueError("No hay espacio para preservar todas las citas seleccionadas")
+                        references.append({"name": "Investigación web OpenAI", "url": url, "kind": "OTRO", "verified": False, "note": "Candidato citado revisado por operador; no original archivado ni fabricante certificado. Respuesta " + before["web_research"]["response_id"]})
+                merged["sources"] = references
             secondary = before.get("secondary")
             if secondary and secondary["id"] in required:
                 # Editorial acceptance only: retain source URLs as unverified
@@ -693,6 +722,7 @@ def approve(flow, ident, choices):
                 "fields": sorted(values),
                 "changed_fields": [k for k, v in saved["fields"].items() if k not in {"note", "sources"} and v != before["current"].get(k)],
                 "field_decisions": field_decisions,
+                "web_field_decisions": web_decisions,
                 "reason": choice["reason"],
                 "category_ids": category_ids,
                 "reviewed_sources_and_quotes": True,

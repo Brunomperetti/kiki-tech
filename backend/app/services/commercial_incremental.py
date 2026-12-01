@@ -69,12 +69,13 @@ def decision_record(current, values, proposals, comparisons, *, prior_approval=N
         if accepted:
             factual_ids = proposal.get("evidence_ids", [])
             documentary = any(
-                not str(ident).startswith(("api:", "secondary:"))
+                not str(ident).startswith(("api:", "secondary:", "web:"))
                 for ident in factual_ids
             )
-            origin = "DOCUMENTARY" if documentary else "KIKI_PROVISIONAL"
+            web_cited = any(str(ident).startswith("web:") for ident in factual_ids)
+            origin = "DOCUMENTARY" if documentary else "WEB_CITED_HUMAN_REVIEWED" if web_cited else "KIKI_PROVISIONAL"
             if not same(saved, proposal["value"]):
-                origin = "HUMAN_EDITED_DOCUMENTARY" if documentary else "HUMAN_EDITED"
+                origin = "HUMAN_EDITED_DOCUMENTARY" if documentary else "WEB_CITED_HUMAN_REVIEWED" if web_cited else "HUMAN_EDITED"
         result[key] = {
             "before": deepcopy(current.get(key)),
             "saved_digest": digest(saved),

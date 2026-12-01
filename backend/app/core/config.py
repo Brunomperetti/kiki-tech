@@ -34,6 +34,18 @@ class Settings(BaseSettings):
     kiki_refresh_token: str = ""
     kiki_ai_api_key: str = ""
     kiki_ai_model: str = "gpt-4.1-mini"
+    # Independent, default-off Responses web_search pilot; reuse the same key.
+    kiki_commercial_research_provider: str = "TAVILY"
+    kiki_openai_research_enabled: bool = False
+    kiki_openai_research_model: str = ""
+    kiki_openai_research_max_items: int = Field(default=20, ge=1, le=20)
+    kiki_openai_research_max_tool_calls: int = Field(default=4, ge=1, le=8)
+    kiki_openai_research_max_output_tokens: int = Field(default=5000, ge=1000, le=12000)
+    kiki_openai_research_daily_responses: int = Field(default=50, ge=1, le=500)
+    kiki_openai_research_daily_tool_calls: int = Field(default=200, ge=1, le=4000)
+    kiki_openai_research_daily_output_tokens: int = Field(default=250000, ge=1000, le=2000000)
+    kiki_openai_research_cache_hours: int = Field(default=24, ge=1, le=168)
+    kiki_openai_research_pricing_json: str = "{}"
     kiki_editorial_batches_enabled: bool = False
     kiki_editorial_executor_enabled: bool = False
     kiki_editorial_preview_size: int = Field(default=100, ge=1, le=100)

@@ -5,6 +5,7 @@ from .storage import Document, Dossier
 from .commercial_secondary import search_references
 
 LABELS = {
+    "CITED_WEB_REVIEW": "Propuesta web citada para revisar",
     "DOCUMENTARY_READY": "Ficha enriquecida para revisar", "USEFUL_PARTIAL": "Ficha parcial útil",
     "CATALOG_ONLY": "Sólo datos de catálogo", "IDENTITY_REVIEW": "Revisión de identidad necesaria",
     "ACCESS_REVIEW": "Fuente pendiente de autorización", "INACCESSIBLE": "Fuentes inaccesibles",
@@ -63,8 +64,19 @@ def summarize(db, rows):
             "warnings": list(dict.fromkeys(w for r in refs for w in r.get("identity_warnings", []))),
             "fiche_state": "DOCUMENTARY_PROPOSAL" if useful and originals else "CATALOG_ONLY",
             "references": refs, "identity": ident})
+    for outcome, row in zip(result, rows):
+        web = row.get("automation", {}).get("openai_research")
+        if web:
+            outcome.update(state="CITED_WEB_REVIEW", label=LABELS["CITED_WEB_REVIEW"], references_found=len(web["sources_consulted"]), sources_consulted=len(web["sources_consulted"]), cited_web_fields=list(web["fields"]), fiche_state="CITED_WEB_CANDIDATE", provider="OPENAI_WEB_SEARCH", web_usage=web["usage"], web_cost=web["cost"], original_archived=False)
+    for outcome, row in zip(result, rows):
+        meta = row.get("automation", {})
+        native = meta.get("openai_research") or meta.get("openai_diagnostic") or {}
+        outcome["openai_response_reserved"] = int(bool(meta.get("openai_attempt")) and not meta.get("openai_cache_reused"))
+        outcome["openai_tool_calls"] = native.get("usage", {}).get("web_tool_calls", 0) if not meta.get("openai_cache_reused") else 0
+        outcome["openai_cache_hits"] = int(bool(meta.get("openai_cache_reused")))
+        outcome["synthetic_research"] = native.get("synthetic", False)
     return {"schema": "KIKI_RESEARCH_DIAGNOSTICS_V1", "total_variants": len(rows), "items": result,
-        "totals": {key: sum(r[key] for r in result) for key in ("references_found", "accessible_candidates", "documents_recovered", "facts_extracted", "facts_approved", "search_requests", "cache_hits")},
+        "totals": {key: sum(r[key] for r in result) for key in ("references_found", "accessible_candidates", "documents_recovered", "facts_extracted", "facts_approved", "search_requests", "cache_hits", "openai_response_reserved", "openai_tool_calls", "openai_cache_hits")},
         "effectiveness_validated_with_live_sources": False}
 
 

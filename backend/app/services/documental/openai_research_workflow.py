@@ -1,0 +1,261 @@
+"""One provider branch in the existing queue/editor, with independent paid ledger.
+
+No Document, fake original/hash or automatic fact approval is created. A reserved
+attempt is never retried, even after a crash or unknown HTTP outcome.
+"""
+from copy import deepcopy
+from datetime import datetime, timedelta
+import json
+from uuid import uuid4
+from sqlalchemy import select, text
+
+from app.core.config import get_settings
+from app.database.models import CatalogSnapshot
+from app.services.editorial_batches.context import sources
+from .storage import digest
+from .source_intake_pipeline import identity_pin, check_research_identity
+from .source_intake_queue import now, _processing
+from . import openai_web_research as web
+
+POLICY = "OPENAI_WEB_PILOT"
+
+
+def settings():
+    config = get_settings()
+    if not config.kiki_openai_research_enabled or not config.kiki_ai_enabled or not config.kiki_ai_api_key.strip():
+        raise ValueError("OpenAI Web Search no está habilitado/configurado; no se consultó ningún proveedor")
+    return config
+
+
+def pilot(db):
+    record = db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == POLICY))
+    return deepcopy(record.payload[0]) if record else {"version": 0, "max_items": 1, "history": []}
+
+
+def provider(job):
+    return job.items[0].get("automation", {}).get("research_provider", "TAVILY")
+
+
+def initialize(service, job, selected):
+    existing = job.items[0].get("automation", {}).get("research_provider")
+    if not existing and job.items[0].get("automation", {}).get("commercial_flow"):
+        existing = "TAVILY"
+    if existing:
+        if existing != selected:
+            raise ValueError("La clave del lote ya pertenece a otro proveedor; no se consumieron ambos")
+        return
+    rows = deepcopy(job.items)
+    for row in rows:
+        row["automation"]["research_provider"] = selected
+        if selected == web.PROVIDER:
+            row.update(state="PENDING", document_id=None, url="", error=None, next_action="RESEARCH_WITH_OPENAI", attempts=0, claim_token=None, claim_until=None)
+            row["processing"] = {**_processing(row), "phase": "PENDING", "retryable": False, "error_code": None}
+            row["automation"].update(phase="OPENAI_WEB_RESEARCH", search=None, proposal=None, additional_cached_originals=[], contrasted_originals=[])
+    service.queue._update(job, rows, "RESEARCH_PROVIDER_EXPLICITLY_SELECTED")
+
+
+def cache_key(identity, config):
+    return digest({"schema": 1, "identity": identity, "model": config.kiki_openai_research_model or config.kiki_ai_model, "max_tool_calls": config.kiki_openai_research_max_tool_calls, "max_output_tokens": config.kiki_openai_research_max_output_tokens})
+
+
+def cached(db, key, hours):
+    # Read only bounded research receipts, never provider tokens or originals.
+    records = db.scalars(select(CatalogSnapshot).where(CatalogSnapshot.source.startswith("OAIWEB:"), CatalogSnapshot.updated_at >= now() - timedelta(hours=hours)).order_by(CatalogSnapshot.updated_at.desc()).limit(1000))
+    for record in records:
+        attempt = record.payload[0]
+        if attempt.get("cache_key") == key and attempt.get("state") == "COMPLETED" and attempt.get("result", {}).get("fields"):
+            return record.source, deepcopy(attempt["result"])
+    return None
+
+
+def _attach(row, record, result, *, reused=False):
+    row["automation"].update(openai_attempt=record, openai_research=deepcopy(result), openai_cache_reused=reused, phase="HUMAN_FIELD_REVIEW")
+    row.update(state="ALREADY_PRESENT", document_id=None, error=None, claim_token=None, claim_until=None, next_action="REVIEW_CITED_WEB_CANDIDATES")
+    if not result["fields"]:
+        _blocked(row, "La búsqueda se ejecutó, pero no hay campos ordinarios con citas válidas para aprobar; revisar faltantes y evidencia crítica", "OPENAI_NO_REVIEWABLE_FIELDS")
+        return
+    row["processing"] = {**_processing(row), "phase": "WEB_CANDIDATES", "finished_at": now().isoformat(), "retryable": False, "error_code": None}
+
+
+def _blocked(row, message, code):
+    row.update(state="BLOCKED", error=message, claim_token=None, claim_until=None, next_action="REVIEW_RESEARCH_ATTEMPT")
+    row["processing"] = {**_processing(row), "phase": "BLOCKED", "finished_at": now().isoformat(), "retryable": False, "error_code": code}
+
+
+def _same_identity(db, row):
+    current = sources(db)
+    check_research_identity(row, current)
+    if identity_pin(current[row["ecomm_id"]]) != row["expected_identity_v2"]:
+        raise ValueError("Cambió la identidad exacta de la variante durante la investigación")
+
+
+def step(service, ident, revision, *, client=None):
+    config = settings()
+    job = service._job(ident, locked=True)
+    if provider(job) != web.PROVIDER or job.revision != revision or job.state == "CANCELLED":
+        raise ValueError("El lote cambió, fue cancelado o pertenece a otro proveedor")
+    from app.services.commercial_flow import CommercialFlow
+    if CommercialFlow.paused(job):
+        raise ValueError("El lote está pausado")
+    rows = deepcopy(job.items)
+    running = next((r for r in rows if r["state"] == "RUNNING"), None)
+    if running:
+        record = service.db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == running["automation"].get("openai_attempt")))
+        body = record.payload[0] if record else {}
+        if body.get("state") == "COMPLETED":
+            _same_identity(service.db, running)
+            _attach(running, record.source, body["result"])
+            service.queue._update(job, rows, "OPENAI_RECEIPT_RECOVERED_WITHOUT_REQUEST")
+            return service.detail(ident)
+        if running.get("claim_until") and datetime.fromisoformat(running["claim_until"]) > now():
+            raise ValueError("La investigación OpenAI sigue en curso; no se repitió")
+        _blocked(running, "Investigación interrumpida: consumo incierto; revisar el comprobante antes de autorizar otra operación", "OPENAI_RESULT_UNCERTAIN")
+        service.queue._update(job, rows, "OPENAI_INTERRUPTED_NO_AUTOMATIC_RETRY")
+        return service.detail(ident)
+    selected = next((r for r in rows if r["state"] == "PENDING"), None)
+    if selected is None:
+        service.db.rollback()
+        return service.detail(ident)
+    try:
+        _same_identity(service.db, selected)
+    except ValueError:
+        _blocked(selected, "La variante cambió o presenta códigos contradictorios; no se investigó", "OPENAI_IDENTITY_CHANGED")
+        service.queue._update(job, rows, "OPENAI_IDENTITY_BLOCKED_NO_CALL")
+        return service.detail(ident)
+    if selected["automation"].get("openai_attempt"):
+        _blocked(selected, "Ya existe un intento OpenAI: no se repite aunque se reinicie o recupere el lote", "OPENAI_ALREADY_RESERVED")
+        service.queue._update(job, rows, "OPENAI_DUPLICATE_PREVENTED")
+        return service.detail(ident)
+    # Same global work mutex as the documentary queue; no parallel paid step.
+    expression = "EXISTS (SELECT 1 FROM json_array_elements(items) AS e WHERE e->>'state'='RUNNING')" if service.db.bind.dialect.name == "postgresql" else "EXISTS (SELECT 1 FROM json_each(items) AS e WHERE json_extract(e.value,'$.state')='RUNNING')"
+    if service.db.scalar(text("SELECT id FROM kiki_source_intake_jobs WHERE state != 'CANCELLED' AND " + expression + " LIMIT 1")):
+        raise ValueError("Ya existe un paso de investigación en curso")
+    fingerprint = cache_key(selected["expected_identity_v2"], config)
+    hit = cached(service.db, fingerprint, config.kiki_openai_research_cache_hours)
+    if hit:
+        _attach(selected, *hit, reused=True)
+        service.queue._update(job, rows, "OPENAI_WEB_CACHE_REUSED_NO_COST_NO_APPROVAL")
+        return service.detail(ident)
+    quota_key = "OAIWEB_QUOTA:" + now().date().isoformat()
+    quota = service.db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == quota_key))
+    counters = deepcopy(quota.payload[0]) if quota else {"responses_reserved": 0, "tool_calls_reserved": 0, "output_tokens_reserved": 0}
+    requested = {"responses_reserved": 1, "tool_calls_reserved": config.kiki_openai_research_max_tool_calls, "output_tokens_reserved": config.kiki_openai_research_max_output_tokens}
+    limits = {"responses_reserved": config.kiki_openai_research_daily_responses, "tool_calls_reserved": config.kiki_openai_research_daily_tool_calls, "output_tokens_reserved": config.kiki_openai_research_daily_output_tokens}
+    if any(counters[k] + requested[k] > limits[k] for k in requested):
+        _blocked(selected, "Cuota independiente de OpenAI alcanzada; no se consultó Tavily ni se inició otro intento", "OPENAI_QUOTA_REACHED")
+        service.queue._update(job, rows, "OPENAI_QUOTA_BLOCKED_NO_CALL")
+        return service.detail(ident)
+    counters = {k: counters[k] + requested[k] for k in requested}
+    if quota:
+        quota.payload = [counters]
+    else:
+        service.db.add(CatalogSnapshot(source=quota_key, payload=[counters]))
+    attempt_id = "OAIWEB:" + uuid4().hex[:22]
+    try:
+        pricing = json.loads(config.kiki_openai_research_pricing_json)
+    except (ValueError, TypeError):
+        pricing = {}
+    receipt = {"state": "RESERVED", "cache_key": fingerprint, "identity": deepcopy(selected["expected_identity_v2"]), "ecomm_id": selected["ecomm_id"], "job_id": job.id, "authorized_by": selected["automation"]["commercial_flow"]["authorized_by"], "reserved_at": now().isoformat(), "limits": limits, "reservation": requested, "pricing": pricing, "pilot_stage": pilot(service.db)["max_items"], "model": config.kiki_openai_research_model or config.kiki_ai_model}
+    service.db.add(CatalogSnapshot(source=attempt_id, payload=[receipt]))
+    token = str(uuid4())
+    selected.update(state="RUNNING", claim_token=token, claim_until=(now() + timedelta(minutes=10)).isoformat(), attempts=selected["attempts"] + 1)
+    selected["automation"]["openai_attempt"] = attempt_id
+    selected["processing"] = {**_processing(selected), "phase": "OPENAI_REQUEST_RESERVED", "retryable": False}
+    # Commits quota + attempt + claim BEFORE HTTP, never holds a DB lock in I/O.
+    service.queue._update(job, rows, "OPENAI_PAID_REQUEST_AUTHORIZED_RESERVED")
+    failure, result, raw = None, None, None
+    try:
+        settings()  # Recheck default-off switch before leaving the process.
+        raw = (client or web.call)(deepcopy(selected["expected_identity_v2"]), config)
+        result = web.validate_response(raw, selected["expected_identity_v2"], expected_model=config.kiki_openai_research_model or config.kiki_ai_model, max_tool_calls=config.kiki_openai_research_max_tool_calls)
+        result["synthetic"] = client is not None or getattr(web.call, "synthetic", False) is True
+        result["cost"] = web.cost(result["usage"], pricing, model=result["requested_model"])
+    except Exception as error:
+        failure = {"code": error.code if isinstance(error, web.WebResearchError) else "OPENAI_RESEARCH_REJECTED", "message": str(error) if isinstance(error, web.WebResearchError) else "La investigación no pasó la validación; revisar el intento, sin reintento automático"}
+    service.db.rollback()
+    job = service._job(ident, locked=True)
+    record = service.db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == attempt_id).execution_options(populate_existing=True))
+    receipt = deepcopy(record.payload[0])
+    # Even invalid/incomplete responses preserve metering/response ID, not bodies
+    # of HTTP errors, credentials or private catalogues.
+    if isinstance(raw, dict):
+        receipt["provider_response_id"] = str(raw.get("id") or "")[:150]
+        receipt["usage_reported"] = web.reported_usage(raw)
+        receipt["cost"] = web.cost(receipt["usage_reported"], pricing, model=config.kiki_openai_research_model or config.kiki_ai_model)
+        receipt["provider_trace"] = web.diagnostic_trace(raw)
+    receipt.update(state="FAILED" if failure else "COMPLETED", result=result, failure=failure, finished_at=now().isoformat())
+    record.payload = [receipt]
+    record.updated_at = now()
+    rows = deepcopy(job.items)
+    target = next(r for r in rows if r["ecomm_id"] == selected["ecomm_id"])
+    if target.get("claim_token") != token or job.state == "CANCELLED":
+        service.db.commit()  # Paid receipt survives cancellation or lease recovery.
+        return service.detail(ident)
+    try:
+        _same_identity(service.db, target)
+    except ValueError:
+        failure = {"code": "OPENAI_IDENTITY_CHANGED", "message": "Cambió la identidad Ecomm-App; se conserva la respuesta pero no se aplica a esta variante"}
+    if failure:
+        target["automation"]["openai_diagnostic"] = {"response_id": receipt.get("provider_response_id") or attempt_id, "model": receipt["model"], "researched_at": receipt["finished_at"], "failure": failure, "usage": receipt.get("usage_reported", {"input_tokens": None, "output_tokens": None, "search_calls": 0, "web_tool_calls": 0}), "cost": receipt.get("cost", {"usd": None, "kind": "UNKNOWN"}), "trace": receipt.get("provider_trace", {}), "synthetic": client is not None or getattr(web.call, "synthetic", False) is True}
+        _blocked(target, failure["message"], failure["code"])
+    else:
+        _attach(target, attempt_id, result)
+    service.queue._update(job, rows, "OPENAI_WEB_RESULT_RECORDED_NO_APPROVAL")
+    return service.detail(ident)
+
+
+def proposals(row, source):
+    result = row.get("automation", {}).get("openai_research")
+    if not result:
+        diagnostic = row.get("automation", {}).get("openai_diagnostic")
+        if diagnostic:
+            info = deepcopy(diagnostic)
+            urls = [u for c in info.pop("trace", {}).get("tool_calls", []) for u in c["sources"]]
+            info.update(fresh=False, cache_reused=False, original_archived=False, sources_consulted=list(dict.fromkeys(urls)), held_fields=[], contradictions=[], missing=[], provenance="OPENAI_WEB_RESEARCH_ATTEMPT")
+            info["fingerprint"] = digest(info)
+            return {}, info
+        return {}, None
+    when = datetime.fromisoformat(result["researched_at"])
+    fresh = when.tzinfo is not None and timedelta(0) <= now() - when <= timedelta(hours=get_settings().kiki_openai_research_cache_hours)
+    current = identity_pin(source) == row["expected_identity_v2"]
+    eligible = result["fields"] if fresh and current and row["state"] != "RUNNING" else {}
+    return deepcopy(eligible), {"response_id": result["response_id"], "model": result["model"], "researched_at": result["researched_at"], "provenance": result["provenance"], "identity": result["identity"], "identity_validation": result["identity_validation"], "usage": result["usage"], "cost": result["cost"], "sources_consulted": result["sources_consulted"], "held_fields": result["held_fields"], "contradictions": result["contradictions"], "missing": result["missing"], "original_archived": False, "fresh": fresh, "synthetic": result.get("synthetic", False), "cache_reused": row.get("automation", {}).get("openai_cache_reused", False), "fingerprint": digest(result)}
+
+
+def promote(flow, job_id, expected_version, target, reason):
+    """A separate explicit human acceptance unlocks 1 -> 5 -> 20, never auto."""
+    settings()
+    job = flow.service._job(job_id, locked=True)
+    current = pilot(flow.db)
+    if current["version"] != expected_version or target != {1: 5, 5: 20}.get(current["max_items"]) or len(reason.strip()) < 30:
+        raise ValueError("Etapa, versión o revisión del piloto inválida")
+    if provider(job) != web.PROVIDER or len(job.items) < current["max_items"]:
+        raise ValueError("Primero ejecutar y revisar el piloto de la etapa actual")
+    for row in job.items:
+        _, info = proposals(row, sources(flow.db)[row["ecomm_id"]])
+        approval = row.get("automation", {}).get("commercial_flow", {}).get("card_approval") or {}
+        result = row.get("automation", {}).get("openai_research") or {}
+        from app.services.commercial_cards import card
+        if not card(flow, row)["approved"] or not info or not info["fresh"] or not approval.get("web_field_decisions") or result.get("synthetic") or not result["usage"].get("search_calls") or any(type(result["usage"].get(k)) is not int for k in ("input_tokens", "output_tokens")):
+            raise ValueError("El piloto necesita investigación web auténtica y aprobación humana de campos citados; los fixtures no habilitan etapas")
+    updated = {"version": current["version"] + 1, "max_items": target, "history": [*current["history"], {"from": current["max_items"], "to": target, "job_id": job_id, "by": str(flow.session.id), "reason": reason.strip(), "at": now().isoformat()}]}
+    record = flow.db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == POLICY))
+    if record:
+        record.payload = [updated]
+    else:
+        flow.db.add(CatalogSnapshot(source=POLICY, payload=[updated]))
+    flow.db.commit()
+    return updated
+
+
+def recover_row(db, row):
+    """Generic queue recovery must not turn a paid unknown result into a retry."""
+    record = db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == row.get("automation", {}).get("openai_attempt")))
+    body = record.payload[0] if record else {}
+    try:
+        _same_identity(db, row)
+        if body.get("state") != "COMPLETED":
+            raise ValueError("Sin resultado confirmado")
+        _attach(row, record.source, body["result"])
+    except ValueError:
+        _blocked(row, "Investigación interrumpida o identidad modificada; consumo incierto, sin reintento automático", "OPENAI_RESULT_UNCERTAIN")
