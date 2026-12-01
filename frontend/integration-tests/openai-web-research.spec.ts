@@ -8,6 +8,16 @@ test("OpenAI citado: investigar, revisar, aprobar y recuperar sin originales fal
     return route.continue();
   });
   page.on("dialog", d => void d.accept());
+  // Simulate the durable previous lot that the page restores before selection.
+  // The new research still uses the actual isolated backend and its fixture.
+  const oldId = "00000000-0000-4000-8000-000000000099";
+  const paused = { id: oldId, revision: 1, items: [{ ecomm_id: "9104999", state: "PENDING" }], commercial_flow: { simple: true, paused: true }, research_provider: "TAVILY" };
+  await page.route("**/api/ecomm-app/workspace/commercial-flow", async route => {
+    if (route.request().method() !== "GET") return route.continue();
+    await route.fulfill({ json: { items: [paused] } });
+  });
+  await page.route(`**/api/ecomm-app/workspace/commercial-flow/${oldId}/cards`, route =>
+    route.fulfill({ json: { items: [], job: paused, source_access_policies: [] } }));
   await page.goto("/v2/");
   await page.getByLabel("Usuario", { exact: true }).fill("operador-prueba");
   await page.getByLabel("Contraseña", { exact: true }).fill("solo-datos-sinteticos");
@@ -18,6 +28,8 @@ test("OpenAI citado: investigar, revisar, aprobar y recuperar sin originales fal
   await page.getByRole("button", { name: "Buscar", exact: true }).click();
   await page.locator(`[data-ecomm-id="${id}"]`).getByRole("checkbox").check();
   const flow = page.getByTestId("commercial-three-step");
+  await expect(flow).toContainText("Lote anterior pausado");
+  await expect(flow.getByLabel("Proveedor de investigación")).toBeEnabled();
   await flow.getByLabel("Proveedor de investigación").selectOption("OPENAI_WEB_SEARCH");
   await expect(flow).toContainText("No se consumirá Tavily");
   await flow.getByRole("button", { name: "Completar productos", exact: true }).click();
