@@ -239,6 +239,43 @@ def test_definite_source_failure_continues_to_other_allowed_domain(engine):
         assert not any(f["state"] == "APPROVED" for f in db.get(Dossier, IDENT).facts)
 
 
+def test_failed_source_is_not_reselected_by_later_search_stages(engine):
+    from app.services.documental.source_fetch import Result, fetch_html
+    from app.services.documental.explicit_url_intake import import_explicit_url
+    from document_reader.parser import parse
+    from test_documental_source_fetch import HTML, PUBLIC_IP
+    hosts = "first.example.org,second.example.org"
+    seen = []
+    class DNS:
+        def resolve(self, host): return [PUBLIC_IP]
+    class HTTP:
+        def get(self, host, ip, path, limit):
+            seen.append((host, path))
+            return Result(200, "text/plain", b"User-agent: *\nAllow: /\n", PUBLIC_IP) if path == "/robots.txt" else Result(403 if host == "first.example.org" else 200, "text/html", HTML, PUBLIC_IP)
+    def run(db, user, **kwargs):
+        return import_explicit_url(db, user, **kwargs, downloader=lambda url, allowed, **opts: fetch_html(url, allowed, resolver=DNS(), transport=HTTP(), **opts), parser=lambda req: parse(req.filename, req.content_type, req.content_base64, web_snapshot=True))
+    class RepeatedSearch(Search):
+        def search(self, identity):
+            result = super().search(identity)
+            if len(self.calls) < 3:
+                result["results"] = result["results"][:1]
+            return result
+    search = RepeatedSearch([{"url": "https://" + host + "/products/mix", "title": "Mix Ensaladas y Sopas 250 g", "source_kind": "SECONDARY"} for host in hosts.split(",")])
+    with Session(engine) as db:
+        service = CatalogAutomation(db, USER, search, hosts, network_enabled=True)
+        job = service.create(str(uuid4()), [IDENT])
+        first = service.step(job["id"], job["revision"], explicit_importer=run)
+        assert first["items"][0]["state"] == "PENDING"
+        second = service.step(job["id"], first["revision"], explicit_importer=run)
+        assert second["items"][0]["document_id"]
+        assert len(search.calls) == 3
+        assert second["items"][0]["automation"]["attempted_sources"] == ["https://first.example.org/products/mix"]
+        assert any(ref["url"] == "https://first.example.org/products/mix" for ref in second["items"][0]["automation"]["search"]["results"])
+        assert seen == [("first.example.org", "/robots.txt"), ("first.example.org", "/products/mix"), ("second.example.org", "/robots.txt"), ("second.example.org", "/products/mix")]
+        assert second["research_diagnostics"]["totals"]["documents_recovered"] == 1
+        assert not any(f["state"] == "APPROVED" for f in db.get(Dossier, IDENT).facts)
+
+
 @pytest.mark.parametrize("size", [7, 20])
 def test_incremental_batch_respects_existing_quota_and_keeps_each_variant(engine, size):
     with Session(engine) as db:

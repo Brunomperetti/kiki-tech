@@ -453,7 +453,8 @@ class CatalogAutomation:
                 from .commercial_secondary import secondary_brand
                 references = (current["automation"].get("search") or {}).get("results", [])
                 previous_urls = {c["url"] for h in current["automation"].get("search_history", []) for c in h.get("results", [])}
-                useful_urls = {c["url"] for c in references if c.get("score", 0) >= 20 and not c.get("identity_blockers")}
+                failed_urls = set(current["automation"].get("attempted_sources", []))
+                useful_urls = {c["url"] for c in references if c.get("score", 0) >= 20 and not c.get("identity_blockers") and c["url"] not in failed_urls}
                 if useful_urls and useful_urls <= previous_urls:
                     self.db.rollback()
                     raise error
@@ -632,6 +633,8 @@ class CatalogAutomation:
                 "Las referencias exceden el límite de metadatos.",
             )
         from .research_strategy import source_priority
+        attempted_urls = set(row["automation"].get("attempted_sources", []))
+        authorized = [c for c in authorized if c["url"] not in attempted_urls]
         authorized.sort(key=lambda c: (source_priority(c),-c.get("score", 0),c["url"]))
         # Several independently matching pages may be investigated; selecting a
         # retrieval candidate never verifies its official status or its claims.
