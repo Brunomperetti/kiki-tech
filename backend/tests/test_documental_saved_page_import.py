@@ -282,6 +282,7 @@ def test_reparse_archived_insufficient_html_keeps_original_and_requires_review(
         assert base64.b64decode(doc.body["original_base64"]) == raw
         with pytest.raises(ValueError, match="documento cambió"):
             service.reparse_saved_html(IDENT, doc_id, result["version"], 1)
-        with pytest.raises(ValueError, match="Solo se releen"):
-            service.reparse_saved_html(IDENT, doc_id, result["version"], 2)
+        # Current-reader replay is idempotent, without duplicate versions or approvals.
+        same = service.reparse_saved_html(IDENT, doc_id, result["version"], 2)
+        assert same["version"] == result["version"]
         assert doc.version == 2

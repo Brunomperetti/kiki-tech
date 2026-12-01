@@ -288,7 +288,7 @@ class LocalDocuments:
         return result
 
     def reparse_saved_html(self, ident, doc_id, expected_version, document_version):
-        """Re-read an original missing identity, never fetching or approving anything."""
+        """Version a saved original with the current reader; approvals never transfer."""
         case = self.research.dossier(ident)
         self.research.expect(case, expected_version)
         doc = self.document(ident, doc_id)
@@ -297,18 +297,15 @@ class LocalDocuments:
         stored = doc.body
         original = stored.get("original") or {}
         source = stored.get("source") or {}
-        identity = stored.get("identity") or {}
         if (
             stored.get("synthetic") is not False
             or stored.get("origin_kind") != "FILE"
-            or source.get("capture_mode") != "USER_SAVED_WEB_HTML"
-            or source.get("review_state") != "PENDING"
+            or source.get("capture_mode") not in {"USER_SAVED_WEB_HTML", "ALLOWLISTED_HTTPS_FETCH"}
+            or source.get("review_state") not in {"PENDING", "REVIEWED"}
             or stored.get("parse_status") not in {"INSUFFICIENT_DATA", "TEXT_EXTRACTED"}
-            or (identity.get("name") and identity.get("presentation"))
-            or any(f.get("document_id") == doc_id for f in case.facts)
             or original.get("content_type") != "text/html"
         ):
-            raise ValueError("Solo se releen HTML originales pendientes sin hechos extraídos.")
+            raise ValueError("Solo se releen HTML originales disponibles y no revocados.")
         encoded = stored.get("original_base64") or ""
         from document_reader.parser import MAX_SAVED_HTML_BYTES
         if not encoded or len(encoded) > ((MAX_SAVED_HTML_BYTES + 2) // 3) * 4:
@@ -330,7 +327,12 @@ class LocalDocuments:
             or not new_identity.get("presentation")
         ):
             raise ValueError("El lector sigue sin nombre y presentación completos; se conservó el original.")
+        if stored.get("reader_version") == parsed.get("reader_version") and all(stored.get(k) == parsed.get(k) for k in ("claims", "identity", "identity_evidence", "sections", "product_resources", "parser_warnings", "parser_blockers", "field_blockers", "parse_status")):
+            return self.research.serialize(case)
         updated = deepcopy(stored)
+        updated["reader_version"] = parsed.get("reader_version")
+        if source.get("review_state") == "REVIEWED":
+            updated["source"] = {**source,"review_state":"PENDING","reviewer":None,"reviewed_at":None,"review_reason":"Lectura actualizada: requiere revisión humana de sus nuevas citas."}
         for key in ("sections", "identity", "identity_evidence", "claims",
                     "parser_warnings", "parser_blockers", "parse_status"):
             updated[key] = parsed[key]

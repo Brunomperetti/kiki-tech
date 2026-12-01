@@ -62,6 +62,9 @@ export function CommercialResourceReview({
   const [licence, setLicence] = useState("OWNER_AUTHORIZATION"),
     [reason, setReason] = useState("");
   const [preview, setPreview] = useState<string>();
+  const [identification, setIdentification] = useState<Record<string, string>>(
+    {},
+  );
   const [validUntil, setValidUntil] = useState("");
   const root = `/api/ecomm-app/workspace/commercial-flow/${jobId}`;
   async function api(path: string, body?: unknown) {
@@ -112,18 +115,25 @@ export function CommercialResourceReview({
     setPreview(undefined);
     setData(undefined);
     setLoadedFingerprint("");
-    void api(`${root}/resources/${id}`).then((value: Registry) => {
-      if (active) {
-        setData(value);
-        setLoadedFingerprint(cardFingerprint);
-      }
-    }).catch((e: Error) => {
-      if (active) setError(e.message);
-    });
-    return () => { active = false; };
+    void api(`${root}/resources/${id}`)
+      .then((value: Registry) => {
+        if (active) {
+          setData(value);
+          setLoadedFingerprint(cardFingerprint);
+        }
+      })
+      .catch((e: Error) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
     // api uses only root, id and csrf for this GET.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expanded, busy, cardFingerprint, reload, root, id, csrf]);
+  useEffect(() => {
+    setIdentification({});
+  }, [cardFingerprint, jobId, id]);
   async function rights(decision: "APPROVED" | "REJECTED" | "REVOKED") {
     const doc = data?.documents.find((d) => d.id === document);
     if (
@@ -158,19 +168,36 @@ export function CommercialResourceReview({
     await onChanged();
   }
   return (
-    <details className="commercial-citations" data-testid={`resources-${id}`} onToggle={(e) => {
-      setExpanded(e.currentTarget.open);
-      if (!e.currentTarget.open) {
-        setLoadedFingerprint("");
-        setData(undefined);
-      }
-    }}>
-      <summary>
-        Imágenes y videos · revisar recursos y permisos
-      </summary>
+    <details
+      className="commercial-citations"
+      data-testid={`resources-${id}`}
+      onToggle={(e) => {
+        setExpanded(e.currentTarget.open);
+        if (!e.currentTarget.open) {
+          setLoadedFingerprint("");
+          setData(undefined);
+        }
+      }}
+    >
+      <summary>Imágenes y videos · revisar recursos y permisos</summary>
       {busy && <p role="status">Comprobando originales y permisos…</p>}
-      {error && <p role="alert">{error} <button disabled={busy || disabled} onClick={() => setReload((n) => n + 1)}>Actualizar recursos</button></p>}
-      {!busy && expanded && !error && (!data || loadedFingerprint !== cardFingerprint) && <p role="status">Actualizando versiones de la ficha…</p>}
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <button
+            disabled={busy || disabled}
+            onClick={() => setReload((n) => n + 1)}
+          >
+            Actualizar recursos
+          </button>
+        </p>
+      )}
+      {!busy &&
+        expanded &&
+        !error &&
+        (!data || loadedFingerprint !== cardFingerprint) && (
+          <p role="status">Actualizando versiones de la ficha…</p>
+        )}
       {data && loadedFingerprint === cardFingerprint && (
         <>
           {!data.candidates.length && (
@@ -199,6 +226,49 @@ export function CommercialResourceReview({
                   {(saved?.state && states[saved.state]) ||
                     "Candidato sin permiso"}
                 </small>
+                {c.kind === "IMAGE" && c.document_id && c.document_version && (
+                  <>
+                    <button
+                      disabled={busy || disabled}
+                      onClick={() =>
+                        void run(async () => {
+                          if (
+                            !window.confirm(
+                              "¿Consultar esta imagen únicamente para identificar el producto? No se guarda ni concede permiso de uso comercial.",
+                            )
+                          )
+                            return;
+                          const preview = await api(
+                            `${root}/resources/${id}/preview`,
+                            {
+                              document_id: c.document_id,
+                              document_version: c.document_version,
+                              url: c.url,
+                              confirm: true,
+                            },
+                          ).finally(onChanged);
+                          setIdentification((old) => ({
+                            ...old,
+                            [c.url]: preview.data_url,
+                          }));
+                        })
+                      }
+                    >
+                      Ver miniatura candidata
+                    </button>
+                    {identification[c.url] && (
+                      <figure className="commercial-identification">
+                        <img
+                          src={identification[c.url]}
+                          alt={c.alt || "Recurso candidato para identificación"}
+                        />
+                        <figcaption>
+                          Sólo identificación · sin autorización comercial
+                        </figcaption>
+                      </figure>
+                    )}
+                  </>
+                )}
                 {!saved && c.document_id && (
                   <button
                     disabled={busy || disabled}

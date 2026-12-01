@@ -156,6 +156,9 @@ class Result:
 
 
 class HTTPSFetcher:
+    def __init__(self,accept="text/html"):
+        self.accept=accept
+
     def get(self, hostname, ip, path, byte_limit):
         connection = _PinnedHTTPSConnection(hostname, ip)
         try:
@@ -171,7 +174,7 @@ class HTTPSFetcher:
                 headers={
                     "Host": hostname,
                     "User-Agent": USER_AGENT,
-                    "Accept": "text/html,text/plain" if path == "/robots.txt" else "application/xml,text/xml" if path.lower().endswith(".xml") else "text/html",
+                    "Accept": "text/html,text/plain" if path == "/robots.txt" else "application/xml,text/xml" if path.lower().endswith(".xml") else self.accept,
                     "Accept-Encoding": "identity",
                     "Connection": "close",
                 },
@@ -208,7 +211,7 @@ def fetch_html(url, configured_hosts, *, resolver=None, transport=None, max_byte
         raise ValueError("Límite de captura HTML no permitido.")
     host, path = target(url, allowed_hosts(configured_hosts))
     resolver = resolver if resolver is not None else DNSResolver()
-    transport = transport if transport is not None else HTTPSFetcher()
+    transport = transport if transport is not None else HTTPSFetcher(accept=",".join(_document_types))
     ip = vetted_ip(host, resolver)
 
     try:
@@ -272,7 +275,7 @@ def fetch_html(url, configured_hosts, *, resolver=None, transport=None, max_byte
             "Respuesta no permitida: tipo, tamaño, IP o política de archivo."
         )
     try:
-        if result.content_type.lower().split(";",1)[0] != "application/pdf":
+        if result.content_type.lower().split(";",1)[0] not in {"application/pdf","image/png","image/jpeg","image/webp"}:
             result.body.decode("utf-8-sig")
     except UnicodeError:
         raise ValueError("Página HTML sin codificación UTF-8 válida.") from None
@@ -307,3 +310,29 @@ def fetch_public_document(url,configured_hosts,**kwargs):
             if not isinstance(json.loads(raw),dict): raise ValueError
         except (ValueError,UnicodeError): raise ValueError("La API pública no devolvió un objeto JSON válido") from None
     return raw,trace
+
+
+def fetch_preview_image(url,configured_hosts,**kwargs):
+    """Ephemeral raster identification preview, never a commercial-use licence."""
+    import struct
+    raw,trace=fetch_html(url,configured_hosts,max_bytes=524288,_document_types=('image/png','image/jpeg','image/webp'),**kwargs)
+    mime=trace['content_type'];width=height=0
+    if mime=='image/png' and raw.startswith(b'\x89PNG\r\n\x1a\n') and len(raw)>=33 and raw[12:16]==b'IHDR':
+        width,height=struct.unpack('!II',raw[16:24])
+    elif mime=='image/jpeg' and raw.startswith(b'\xff\xd8'):
+        offset=2
+        while offset<min(len(raw)-8,65536):
+            if raw[offset]!=255:break
+            marker=raw[offset+1];offset+=2
+            if marker in {0xd8,0xd9}:continue
+            size=int.from_bytes(raw[offset:offset+2],'big')
+            if size<2:break
+            if marker in {0xc0,0xc1,0xc2}:
+                height,width=struct.unpack('!HH',raw[offset+3:offset+7]);break
+            offset+=size
+    elif mime=='image/webp' and len(raw)>=30 and raw[:4]==b'RIFF' and raw[8:12]==b'WEBP':
+        if raw[12:16]==b'VP8X':width=1+int.from_bytes(raw[24:27],'little');height=1+int.from_bytes(raw[27:30],'little')
+        elif raw[12:16]==b'VP8 ' and raw[23:26]==b'\x9d\x01\x2a':width=int.from_bytes(raw[26:28],'little')&0x3fff;height=int.from_bytes(raw[28:30],'little')&0x3fff
+    if not 1<=width<=8192 or not 1<=height<=8192 or width*height>16000000:
+        raise ValueError('Imagen de identificación rechazada: firma, dimensiones o formato no verificables')
+    return raw,{**trace,'width':width,'height':height,'commercial_permission_granted':False}

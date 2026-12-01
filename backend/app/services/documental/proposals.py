@@ -23,6 +23,8 @@ MODEL = "deterministic-reviewed-evidence-v1"
 EVENT = "REVIEWED_EVIDENCE_PROPOSAL"
 TEXT = {
     "width": "Ancho documentado",
+        "height": "Alto documentado",
+        "depth": "Profundidad documentada",
     "nutrition.carbohydrates": "Hidratos de carbono",
     "nutrition.sugars": "Azúcares",
     "nutrition.total_fat": "Grasas totales",
@@ -200,6 +202,7 @@ class Proposals:
             rows.append(
                 f"{label}: {fact['value']}"
                 + (f" {fact['unit']}" if fact["unit"] else "")
+                + (f" ({fact['basis']})" if fact.get("basis") else "")
                 + "."
             )
             keys.append(key)
@@ -211,7 +214,8 @@ class Proposals:
                     {
                         "name": TEXT[k],
                         "value": by_field[k]["value"]
-                        + (f" {by_field[k]['unit']}" if by_field[k]["unit"] else ""),
+                        + (f" {by_field[k]['unit']}" if by_field[k]["unit"] else "")
+                        + (f" ({by_field[k]['basis']})" if by_field[k].get("basis") else ""),
                     }
                     for k in keys
                 ],

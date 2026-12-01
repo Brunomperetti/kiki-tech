@@ -19,6 +19,8 @@ MIMES = {
 }
 ALIASES = {
     "ancho": "width",
+    "alto": "height",
+    "profundidad": "depth",
     "valor energetico": "nutrition.energy",
     "hidratos de carbono": "nutrition.carbohydrates",
     "carbohidratos": "nutrition.carbohydrates",
@@ -164,7 +166,7 @@ class PageSnapshotHTML(HTMLParser):
 
     OMIT = frozenset({
         "head", "script", "style", "noscript", "template", "svg", "iframe",
-        "object", "embed", "form", "nav", "footer", "canvas",
+        "object", "embed", "form", "nav", "header", "footer", "canvas",
     })
     VOID = frozenset({
         "area", "base", "br", "col", "embed", "hr", "img", "input",
@@ -733,7 +735,7 @@ def parse(name, mime, encoded, *, web_snapshot=False, product_selector=None):
         if not field or not literal.strip():
             continue
         value = literal.strip()
-        if field.startswith("nutrition.") or field in {"net_weight", "width"}:
+        if field.startswith("nutrition.") or field in {"net_weight", "width", "height", "depth"}:
             match = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*(.*)", value)
             if match and unit is None:
                 value, unit = match[1], match[2] or None
@@ -755,15 +757,18 @@ def parse(name, mime, encoded, *, web_snapshot=False, product_selector=None):
             "location": location,
             "quote": quote,
         }
+        if field.startswith("nutrition.") and location.startswith("web/semantic/nutrition/"):
+            candidate["basis"] = quote.split(" · ",1)[0]
         if field == "product_description" and field in values:
             previous=values[field]["value"]
             if value in previous: continue
             if previous in value:
                 values[field]=candidate
                 continue
-        if field in values and (values[field]["value"], values[field]["unit"]) != (
+        if field in values and (values[field]["value"], values[field]["unit"], values[field].get("basis")) != (
             value,
             unit or None,
+            candidate.get("basis"),
         ):
             ambiguous.add(field)
         elif field not in values:
@@ -826,6 +831,7 @@ def parse(name, mime, encoded, *, web_snapshot=False, product_selector=None):
     from .product_structured import resources
     product_resources = resources(text, identity["name"]) if web_snapshot and extension == ".html" and identity.get("name") else {}
     return {
+        "reader_version": "semantic-product-v2",
         "product_resources": product_resources,
         "sections": sections,
         "identity": identity,

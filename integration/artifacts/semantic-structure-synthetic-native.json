@@ -1,0 +1,106 @@
+{
+  "synthetic": true,
+  "description": "Reproducción de estructura comunicada por el usuario, NO original de Dr. Cacao ni validación comercial real.",
+  "production_original_accessed": false,
+  "fixture_sha256": "42ecd42813e27278d1510aafcd35b1863a0bbd18a9d187fa55651d1195543e7b",
+  "native_isolated_reader_available": true,
+  "external_downloads": 0,
+  "variant_assignments": 0,
+  "automatic_approvals": 0,
+  "parse_status": "TEXT_EXTRACTED",
+  "identity": {
+    "name": "80% Puro Cacao Sin Azúcar Agregada (50g)",
+    "brand": null,
+    "manufacturer": null,
+    "ean": null,
+    "presentation": "50g",
+    "is_combo": null
+  },
+  "candidate_claims": [
+    {
+      "field": "product_name",
+      "value": "80% Puro Cacao Sin Azúcar Agregada (50g)",
+      "unit": null,
+      "location": "web/semantic/h5/product-title",
+      "quote": "80% Puro Cacao Sin Azúcar Agregada (50g)",
+      "presentation": "50g",
+      "commercial_field": "attributes"
+    },
+    {
+      "field": "presentation",
+      "value": "50g",
+      "unit": null,
+      "location": "web/semantic/h5/product-title",
+      "quote": "80% Puro Cacao Sin Azúcar Agregada (50g)",
+      "presentation": "50g",
+      "commercial_field": "presentation"
+    },
+    {
+      "field": "ingredients",
+      "value": "Pasta de cacao, manteca de cacao, edulcorante de ensayo.",
+      "unit": null,
+      "location": "web/semantic/p/1",
+      "quote": "Ingredientes: Pasta de cacao, manteca de cacao, edulcorante de ensayo.",
+      "presentation": "50g",
+      "commercial_field": "attributes"
+    },
+    {
+      "field": "allergens",
+      "value": "Puede contener leche y frutos secos.",
+      "unit": null,
+      "location": "web/semantic/p/2",
+      "quote": "Alérgenos: Puede contener leche y frutos secos.",
+      "presentation": "50g",
+      "commercial_field": "attributes"
+    },
+    {
+      "field": "characteristics",
+      "value": "Barra de chocolate presentada en envoltorio individual.",
+      "unit": null,
+      "location": "web/semantic/p/3",
+      "quote": "Características: Barra de chocolate presentada en envoltorio individual.",
+      "presentation": "50g",
+      "commercial_field": "attributes"
+    },
+    {
+      "field": "nutrition.energy",
+      "value": "120",
+      "unit": "kcal",
+      "location": "web/semantic/nutrition/0/1",
+      "quote": "Porción: 25 g · Valor energético 120 kcal 6%",
+      "basis": "Porción: 25 g",
+      "presentation": "50g",
+      "commercial_field": "attributes"
+    },
+    {
+      "field": "nutrition.protein",
+      "value": "2",
+      "unit": "g",
+      "location": "web/semantic/nutrition/0/2",
+      "quote": "Porción: 25 g · Proteínas 2 g 3%",
+      "basis": "Porción: 25 g",
+      "presentation": "50g",
+      "commercial_field": "attributes"
+    },
+    {
+      "field": "product_description",
+      "value": "Chocolate de ensayo elaborado con cacao. Barra de 50 g para disfrutar en pequeñas porciones.",
+      "unit": null,
+      "location": "web/semantic/div/0",
+      "quote": "Chocolate de ensayo elaborado con cacao. Barra de 50 g para disfrutar en pequeñas porciones.",
+      "presentation": "50g",
+      "commercial_field": "attributes"
+    }
+  ],
+  "claim_count": 8,
+  "candidate_resources": {
+    "name": "80% Puro Cacao Sin Azúcar Agregada (50g)",
+    "image": [
+      "/fotos/chocolate-frente.jpg",
+      "/fotos/chocolate-dorso.jpg",
+      "/fotos/chocolate-detalle.jpg",
+      "/fotos/chocolate-envase.jpg"
+    ]
+  },
+  "image_count": 4
+}

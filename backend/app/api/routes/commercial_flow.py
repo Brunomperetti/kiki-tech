@@ -548,13 +548,19 @@ def source_access(job_id: UUID, body: SourceAccess, db: Session=Depends(get_db),
         flow=CommercialFlow(db,session)
         job=flow.job(str(job_id))
         row=next((r for r in job.items if r['ecomm_id']==body.ecomm_id),None)
-        if job.revision!=body.expected_job_revision or not row or (body.decision=='APPROVED' and row['state'] not in {'BLOCKED','PENDING'}):
+        from app.services.commercial_enrichment_operations import media_context
+        assets=media_context(flow,str(job_id),body.ecomm_id)['candidates'] if row else []
+        is_asset=any(a.get('url')==body.candidate_url and a.get('document_id') for a in assets)
+        from app.services.documental.storage import Document
+        from sqlalchemy import select
+        is_registered=bool(db.scalar(select(Document.id).where(Document.body['associated_ecomm_id'].as_string()==body.ecomm_id,Document.body['origin_kind'].as_string().in_(['URL','FILE']),Document.body['source']['review_state'].as_string().in_(['PENDING','REVIEWED']),Document.body['source']['reference_url'].as_string()==body.candidate_url)))
+        if job.revision!=body.expected_job_revision or not row or (body.decision=='APPROVED' and row['state'] not in ({'BLOCKED','PENDING','IMPORTED','ALREADY_PRESENT'} if is_asset or is_registered else {'BLOCKED','PENDING'})):
             raise ValueError('El trabajo cambió o tiene un paso activo')
-        if not any(c['url']==body.candidate_url and not c.get('identity_blockers') for c in search_references(row)):
+        if not is_asset and not is_registered and not any(c['url']==body.candidate_url and not c.get('identity_blockers') for c in search_references(row)):
             raise ValueError('Seleccioná una referencia candidata de este producto')
         host=urlsplit(body.candidate_url).hostname
         policy=decide(db,session,host=host,expected_version=body.expected_policy_version,decision=body.decision,terms_url=body.terms_url,reason=body.reason,path_prefixes=body.path_prefixes)
-        if body.decision=='REVOKED':
+        if body.decision=='REVOKED' or is_asset:
             return {'policy':policy,'job':flow.detail(str(job_id)),'facts_approved':0,'media_rights_granted':False}
         from app.services.documental.source_access import permit
         permit(db,body.candidate_url,flow.service.queue.base_hosts)
@@ -566,7 +572,47 @@ def source_access(job_id: UUID, body: SourceAccess, db: Session=Depends(get_db),
         flow=CommercialFlow(db,session)
         flow.service.queue.hosts=effective_hosts(db,flow.service.queue.base_hosts)
         current=flow.detail(str(job_id))
-        updated=flow.service.revisit_references(str(job_id),current['revision'],body.ecomm_id,selected_url=body.candidate_url)
+        updated=flow.service.revisit_references(str(job_id),current['revision'],body.ecomm_id,selected_url=body.candidate_url,allow_completed=is_registered)
         resumed=flow.control(str(job_id),updated['revision'],'resume')
         return {'policy':policy,'job':resumed,'facts_approved':0,'media_rights_granted':False}
     return execute(db,operation)
+
+
+class CommercialDocumentAction(Strict):
+    action: Literal['REGISTER_URL','REPARSE','REVIEW_IDENTITY','CONTINUE']
+    expected_job_revision: int = Field(ge=1)
+    expected_dossier_version: int = Field(ge=0)
+    document_id: str | None = Field(default=None,pattern=r'^local-[a-f0-9]{32}$')
+    document_version: int | None = Field(default=None,ge=1)
+    url: str | None = Field(default=None,max_length=1000)
+    reason: str = Field(min_length=30,max_length=600)
+    confirm: Literal[True]
+
+
+@router.get('/{job_id}/documents/{ecomm_id}')
+def commercial_documents(job_id:UUID,ecomm_id:VariantId,db:Session=Depends(get_db),session=Depends(require_session)):
+    from app.services.commercial_document_operations import context
+    return execute(db,lambda:context(CommercialFlow(db,session),str(job_id),ecomm_id))
+
+
+@router.post('/{job_id}/documents/{ecomm_id}')
+def commercial_document_action(job_id:UUID,ecomm_id:VariantId,body:CommercialDocumentAction,db:Session=Depends(get_db),session=Depends(require_operator)):
+    from app.services.commercial_document_operations import operate
+    if body.action in {'REPARSE','REVIEW_IDENTITY'} and (not body.document_id or not body.document_version):
+        raise HTTPException(422,'Falta el documento y su versión')
+    if body.action in {'REGISTER_URL','CONTINUE'} and not body.url:
+        raise HTTPException(422,'Seleccioná una URL exacta de referencia')
+    return execute(db,lambda:operate(CommercialFlow(db,session),str(job_id),ecomm_id,body))
+
+
+class IdentificationPreview(Strict):
+    document_id:str = Field(pattern=r'^local-[a-f0-9]{32}$')
+    document_version:int = Field(ge=1)
+    url:str = Field(max_length=1000)
+    confirm:Literal[True]
+
+
+@router.post('/{job_id}/resources/{ecomm_id}/preview')
+def resource_identification(job_id:UUID,ecomm_id:VariantId,body:IdentificationPreview,db:Session=Depends(get_db),session=Depends(require_operator)):
+    from app.services.commercial_enrichment_operations import preview_resource
+    return execute(db,lambda:preview_resource(CommercialFlow(db,session),str(job_id),ecomm_id,body))

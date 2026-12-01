@@ -82,7 +82,7 @@ def validate(fields, approved, *, allow_fields=COPY_FIELDS):
         fact_words = set()
         for citation in citations:
             f = by_id[citation]
-            fact_words.update(tokens(str(f["value"]) + " " + str(f.get("unit") or "")))
+            fact_words.update(tokens(str(f["value"]) + " " + str(f.get("unit") or "") + " " + str(f.get("basis") or "")))
         unsupported = set(tokens(value)) - fact_words - CONNECTORS
         if unsupported:
             raise ValueError(
@@ -97,6 +97,8 @@ def validate(fields, approved, *, allow_fields=COPY_FIELDS):
             for c in citations
         ):
             raise ValueError("IA documental: cita sin correspondencia en el texto.")
+        if any(by_id[c].get("basis") and not set(tokens(by_id[c]["basis"])).issubset(tokens(value)) for c in citations):
+            raise ValueError("IA documental: falta la base de la información nutricional citada")
         accepted[key] = {
             "value": value.strip(),
             "evidence_ids": citations,
@@ -141,6 +143,7 @@ def call_openai(approved, model, key):
         {
             "id": f["id"], "field": f["field"],
             "value": f["value"], "unit": f.get("unit"),
+            **({"basis":f["basis"]} if f.get("basis") else {}),
             "document_id": f["document_id"],
             "document_version": f["document_version"],
             "quote": f["quote"],

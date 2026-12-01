@@ -383,7 +383,8 @@ def continue_research(flow, job_id, eid):
         metadata.get("attempted_sources", [])
     )
     refs = search_references(row)
-    for ref in sorted(refs, key=lambda r: -r.get("score", 0)):
+    from .documental.research_strategy import source_priority
+    for ref in sorted(refs, key=lambda r: (source_priority(r),-r.get("score", 0))):
         if (
             ref["url"] in attempted
             or ref.get("identity_blockers")
@@ -475,3 +476,47 @@ def source_choices(research, case, source, current):
             }
         )
     return result[:10]
+
+
+def preview_resource(flow,job_id,eid,request):
+    """Explicit same-origin raster preview under the existing access policy.
+
+    No original/editor/media write and no grant. Only request accounting is
+    persisted, before I/O; uncertain requests consume a slot, never auto-retry.
+    """
+    import base64
+    from datetime import datetime,timezone
+    from .documental.source_access import permit,effective_hosts,recheck
+    from .documental.source_fetch import fetch_preview_image
+    from .documental.storage import Document
+    belongs(flow,job_id,eid)
+    data=media_context(flow,job_id,eid)
+    resource=next((c for c in [*data['candidates'],*data['entries']] if c['url']==request.url and c['kind']=='IMAGE' and c.get('document_id')==request.document_id),None)
+    if not resource:raise ValueError('La imagen no corresponde a un candidato documental de esta variante')
+    doc=flow.db.get(Document,request.document_id)
+    if not doc or doc.version!=request.document_version or doc.body.get('associated_ecomm_id')!=eid:
+        raise ValueError('Cambió el documento de la imagen')
+    pin=(doc.version,doc.digest)
+    access=permit(flow.db,request.url,flow.service.queue.base_hosts)
+    configured=','.join(sorted(effective_hosts(flow.db,flow.service.queue.base_hosts)))
+    flow.service._before_network()
+    job=flow.service._job(job_id,locked=True)
+    rows=deepcopy(job.items);row=next(r for r in rows if r['ecomm_id']==eid)
+    day=datetime.now(timezone.utc).date().isoformat()
+    usage=row['automation'].get('image_previews',{})
+    count=usage.get('count',0) if usage.get('day')==day else 0
+    if count>=8:raise ValueError('Límite de ocho consultas de imágenes por variante y día en este trabajo')
+    row['automation']['image_previews']={'day':day,'count':count+1}
+    flow.service.queue._update(job,rows,'EXPLICIT_IDENTIFICATION_IMAGE_REQUEST')
+    flow.service._before_network()
+    raw,trace=fetch_preview_image(request.url,configured)
+    flow.db.expire_all()
+    doc=flow.db.get(Document,request.document_id)
+    if not doc or (doc.version,doc.digest)!=pin:raise ValueError('Cambió el original durante la consulta')
+    current=media_context(flow,job_id,eid)
+    if not any(c["url"]==request.url and c.get("document_id")==request.document_id for c in [*current["candidates"],*current["entries"]]):
+        raise ValueError("Cambió la identidad de la variante durante la consulta")
+    recheck(flow.db,request.url,flow.service.queue.base_hosts,access)
+    return {'data_url':'data:'+trace['content_type']+';base64,'+base64.b64encode(raw).decode(),
+            'sha256':trace['sha256'],'width':trace['width'],'height':trace['height'],
+            'commercial_permission_granted':False,'stored':False,'source_url':request.url}

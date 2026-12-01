@@ -103,7 +103,7 @@ def _refresh_candidate(documents, url):
     original = body.get("original") or {}
     if (doc.version >= 8 or digest(body) != doc.digest or body.get("origin_kind") != "FILE"
             or original.get("content_type") != "text/html"
-            or source.get("capture_mode") != "ALLOWLISTED_HTTPS_FETCH"
+            or source.get("capture_mode") not in {"ALLOWLISTED_HTTPS_FETCH","USER_SAVED_WEB_HTML"}
             or source.get("review_state") not in {"PENDING", "REVIEWED"}):
         raise ValueError("Original sin integridad, revocado o límite de 8 versiones; requiere revisión manual.")
     try:

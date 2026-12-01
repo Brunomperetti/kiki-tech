@@ -30,7 +30,7 @@ def fact_digest(fact):
                 "location",
                 "quote",
             )
-        }
+        } | ({"basis":fact["basis"]} if fact.get("basis") is not None else {})
     )
 
 
@@ -297,6 +297,15 @@ class Research:
             identity = doc.body.get("identity", {})
             if not all(str(identity.get(k) or "").strip() for k in ("name", "presentation")):
                 raise ValueError("La fuente debe identificar explícitamente nombre y presentación.")
+            from document_reader.product_measures import relation,dimensions
+            measure_relation=relation(item.identity.get("presentation"),identity.get("presentation"))
+            if measure_relation=="CONFLICT":
+                raise ValueError("Cantidad o presentación física incompatible; la revisión nominal no puede aprobar otra variante.")
+            if measure_relation=="COMPLEMENTARY" and not (set(dimensions(item.identity.get("presentation"))) & set(dimensions(identity.get("presentation")))):
+                expected_code=str(item.identity.get("ean") or "")
+                actual_code=str(identity.get("ean") or "")
+                if not expected_code or not actual_code or expected_code.zfill(14)!=actual_code.zfill(14):
+                    raise ValueError("Presentaciones complementarias sin cantidad común ni EAN contrastado; requiere evidencia adicional.")
             # A typed name/size alone cannot certify a relationship. Both
             # identity values must be backed by verbatim, locatable fragments
             # from the saved original document.
@@ -482,7 +491,7 @@ class Research:
             None,
         )
         if not claim or any(
-            fact.get(key) != claim.get(key) for key in ("value", "unit", "presentation")
+            fact.get(key) != claim.get(key) for key in ("value", "unit", "presentation", "basis")
         ):
             issues.append(
                 "La transcripción no coincide con el dato explícito del documento."
@@ -495,11 +504,10 @@ class Research:
             issues.append(
                 "El fragmento no está respaldado por esa ubicación del documento."
             )
-        if not fact["value"] or not re.search(
-            r"(?<!\w)" + re.escape(fact["value"]) + r"(?!\w)",
-            fact["quote"],
-            re.IGNORECASE,
-        ):
+        literal_value = bool(fact["value"] and re.search(r"(?<!\w)" + re.escape(fact["value"]) + r"(?!\w)", fact["quote"], re.IGNORECASE))
+        if not literal_value and (fact["field"].startswith("nutrition.") or fact["field"] in {"net_weight","width","height","depth"}) and fact.get("unit") and re.fullmatch(r"\d+(?:[.,]\d+)?",fact["value"]):
+            literal_value=bool(re.fullmatch(r"(?:kcal|kj|kg|g|mg|µg|ml|l|mm|cm|m)",fact["unit"],re.I) and re.search(r"(?<![\w.,])"+re.escape(fact["value"])+r"\s*"+re.escape(fact["unit"])+r"(?!\w)",fact["quote"],re.I))
+        if not literal_value:
             issues.append("El valor no aparece explícitamente en el fragmento.")
         if fact["field"].startswith("nutrition.") or fact["field"] == "net_weight":
             if (
@@ -509,6 +517,8 @@ class Research:
                 issues.append(
                     "Falta una unidad explícita y respaldada por el documento."
                 )
+        if fact.get("basis") and fact["basis"] not in fact["quote"]:
+            issues.append("La base nutricional no está respaldada por el fragmento.")
         doc_presentation = doc.body.get("identity", {}).get("presentation")
         record = self._equivalence_record(item, doc)
         matched_alias = bool(
@@ -526,6 +536,7 @@ class Research:
             )
         property_claim = fact["field"] in {
             "commercial_claim",
+            "product_name", "ingredients", "allergens", "formulation",
             "characteristics",
             "product_description",
         } and bool(

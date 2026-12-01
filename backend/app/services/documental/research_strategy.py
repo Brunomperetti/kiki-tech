@@ -170,3 +170,7 @@ def source_role(identity,candidate):
     if re.search(r"distribuidor|mayorista",text):return "DISTRIBUTOR_CANDIDATE"
     if re.search(r"diet[eé]tica|tienda|shop|store",text):return "SPECIALTY_RETAIL_CANDIDATE"
     return "PUBLIC_REFERENCE"
+
+
+def source_priority(candidate):
+    return {"MANUFACTURER_CANDIDATE":0,"DISTRIBUTOR_CANDIDATE":1,"SPECIALTY_RETAIL_CANDIDATE":2}.get(candidate.get("source_role"),3)

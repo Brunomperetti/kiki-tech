@@ -10,6 +10,8 @@ REQUIRED = tuple(LABELS)
 LABELS.update(
     {
         "width": "Ancho documentado",
+        "height": "Alto documentado",
+        "depth": "Profundidad documentada",
         "nutrition.carbohydrates": "Hidratos de carbono",
         "nutrition.sugars": "Azúcares",
         "nutrition.total_fat": "Grasas totales",
