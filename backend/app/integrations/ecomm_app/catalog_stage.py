@@ -79,7 +79,9 @@ def _source_page(raw: object, expected_page: int, baseline: dict | None) -> dict
                 compact_variants.append({"invalid": True})
                 continue
             warehouses = variant.get("warehouses")
+            from app.services.documental.catalog_media import variant_resources
             compact_variants.append({
+                "catalog_media": variant_resources(variant),
                 "id": variant.get("id"),
                 "sku": variant.get("sku"),
                 "description": variant.get("description"),

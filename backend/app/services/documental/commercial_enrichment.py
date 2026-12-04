@@ -12,7 +12,8 @@ def normalized_words(value):
 def suggest_categories(name, categories):
     """Use an unambiguous match to an actual leaf and its actual parent."""
     signal = normalized_words(name)
-    direct = set(signal)
+    core = re.split(r"\b(?:para|con|sabor|ideal)\b", str(name or ""), maxsplit=1, flags=re.I)[0]
+    direct = normalized_words(core)
     if "turrone" in signal or "turron" in signal:
         signal.update({"turron", "turrone", "dulce", "golosina"})
     if signal.intersection({"fideo", "tallarin", "tallarine", "spaghetti", "fettuccini", "fettuccine", "macarrone"}):
@@ -21,31 +22,50 @@ def suggest_categories(name, categories):
         return []
     by_id = {c["id"]: c for c in categories}
     ranked = []
-    # Generic formats such as barra/caja must not outweigh the actual
-    # product type. Keep ambiguous matches pending for human review.
     generic = {"barra", "barrita", "caja", "tableta", "paquete", "bolsa", "frasco", "botella", "envase", "unidad"}
+    # Commercial families are semantic evidence, not manufacturer assertions.
+    families = [({"turron", "caramelo", "bombon", "chocolate", "dulce", "golosina"}, ("dulce", "chocolate", "golosina")),
+                ({"fideo", "spaghetti", "tallarin", "pasta"}, ("pasta", "fideo")),
+                ({"shampoo", "champu", "acondicionador", "jabon"}, ("capilar", "higiene", "cosmetica"))]
+    family_priority = {label: len(labels) - index for types, labels in families if direct & types for index, label in enumerate(labels)}
+    semantic = set(family_priority)
+    if "crema" in direct and direct & {"facial", "corporal", "piel", "mano", "hidratante"}:
+        semantic.update({"cosmetica", "higiene"})
+        family_priority.update(cosmetica=3, higiene=1)
     for c in categories:
         parent = by_id.get(c.get("parent"))
         if not parent or parent.get("parent") or normalized_words(parent["name"]) & {"marca", "brand", "fabricante"}:
             continue
         words = normalized_words(c["name"])
         matching = signal & words
-        if matching:
-            specificity = sum(1 if word in generic else 6 if word in direct else 3 for word in matching)
-            ranked.append((specificity, len(matching) == len(words), c, parent))
+        family = semantic & words
+        primary = len((direct & words) - generic)
+        if not primary and not family:
+            continue
+        # Shared terms in unrelated families must not win merely because
+        # their label contains a secondary ingredient, format or use.
+        family_score = 0 if primary else sum(family_priority.get(w, 1) for w in family)
+        specificity = sum(1 if word in generic else 6 if word in direct else 3 for word in matching)
+        ranked.append(((bool(primary), family_score, primary, specificity, len(matching) == len(words)), c, parent))
     if not ranked:
         return []
-    best = max((a, b) for a, b, _, _ in ranked)
-    winners = [(c, p) for a, b, c, p in ranked if (a, b) == best]
+    best = max(score for score, _, _ in ranked)
+    winners = [(c, p) for score, c, p in ranked if score == best]
     if len(winners) != 1:
         return []
     child, parent = winners[0]
     return [parent, child]
 
 
-def commercial_title(title, brand):
+def commercial_title(title, brand, *, protected_brand=None):
     """Do not repeat a brand or leave a redundant trailing brand abbreviation."""
-    title = re.sub(r"\b(?:De|Del|Con|Y|En|Para)\b", lambda m: m.group().lower() if m.start() else m.group(), title)
+    protected = protected_brand or brand
+    if protected:
+        sections = re.split("(" + re.escape(protected) + ")", title, flags=re.I)
+        title = "".join(protected if part.casefold() == protected.casefold() else re.sub(r"\b(?:De|Del|Con|Y|En|Para)\b", lambda m: m.group().lower(), part) for part in sections)
+        title = title[:1].upper() + title[1:]
+    else:
+        title = re.sub(r"\b(?:De|Del|Con|Y|En|Para)\b", lambda m: m.group().lower() if m.start() else m.group(), title)
     if not brand:
         return title
     name_tokens, brand_tokens = tokens(title), tokens(brand)

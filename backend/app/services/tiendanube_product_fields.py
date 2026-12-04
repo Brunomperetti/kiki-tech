@@ -139,6 +139,9 @@ def media_plan(db, session, item, selected):
         raise ValueError("No se pudo comprobar el permiso multimedia de esta variante; revisá sus evidencias o desmarcá multimedia") from None
     images, video, rights = [], None, []
     for resource in chosen:
+        from .documental.catalog_media import public_resource
+        if not public_resource(resource.get("url")):
+            raise ValueError("Multimedia: se requiere una URL HTTPS pública estable, sin credenciales ni firmas privadas")
         if not media_grant_current(research, dossier, resource):
             raise ValueError("Un recurso seleccionado carece de permiso vigente para esta variante; revisá permisos o desmarcá multimedia")
         rights.append(deepcopy(latest_media_rights(dossier, resource["kind"], resource["url"])))

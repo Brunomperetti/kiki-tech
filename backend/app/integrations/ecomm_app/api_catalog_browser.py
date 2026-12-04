@@ -29,6 +29,7 @@ def api_variant_row(parent, variant, captured_at):
         blockers.append("BARCODE_GTIN_CONFLICT")
     return {
         "ecomm_id": str(ident), "sku": variant.get("sku"),
+        "catalog_media": variant.get("catalog_media", []),
         "brand": variant.get("brand") or parent.get("brand"),
         "manufacturer": variant.get("manufacturer") or parent.get("manufacturer"),
         "product_name": parent.get("description"), "parent_code": parent.get("code"),

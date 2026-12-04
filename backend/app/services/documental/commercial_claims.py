@@ -7,13 +7,13 @@ This classifies risk, not factual correctness or manufacturer/rights status.
 import re
 import unicodedata
 
-POLICY = "commercial-claims-v3"
+POLICY = "commercial-claims-v4"
 RULES = (
     ("UNCERTAIN", r"no hay evidencia|no (?:fue|est[aá]) verificad|sin respaldo|sin declarar|datos pendientes"),
     ("COMPOSITION", r"(?:\d+(?:[.,]\d+)?\s*%|\b\w+(?:\s+y\s+\w+)?\s+por ciento\b)|\b(?:ingredientes?|composici[oó]n|f[oó]rmula)\b|\b(?:elaborad[oa]|formulad[oa])\s+con\b|\ba base de\b|\bcontiene\s+(?!\d+(?:[.,]\d+)?\s*(?:unidades?|envases?|sobres?|c[aá]psulas?|comprimidos?|g|kg|ml|litros?)\s*[.!?]?\s*$)"),
     ("ALLERGENS", r"al[eé]rgen|\btrazas de\b|\bpuede contener\b|sin\s+(?:gluten|tacc|lactosa|soja|soya|man[ií]|huevo|leche|trigo|frutos secos)|libre de\s+(?:gluten|tacc|lactosa|soja|soya|man[ií]|huevo|leche|trigo|frutos secos)|gluten.?free|cel[ií]ac"),
     ("NUTRITION", r"\b(?:kcal|calor[ií]as|prote[ií]nas?|carbohidratos?|sodio|grasas|fibra|vitaminas?|minerales?)\b|\b(?:sin|bajo en|fuente de|rico en)\s+az[uú]car|\b(?:valor|informaci[oó]n|tabla|aporte)\s+nutricional"),
-    ("CERTIFICATION", r"certifica|\b(?:org[aá]nic[oa]s?|vegan[oa]s?|kosher|halal)\b"),
+    ("CERTIFICATION", r"\b(?:hipoalerg[eé]nic[oa]|dermatol[oó]gicamente (?:testad[oa]|probad[oa])|cl[ií]nicamente probad[oa]|SPF|FPS)\b|certifica|\b(?:org[aá]nic[oa]s?|vegan[oa]s?|kosher|halal)\b"),
     ("DOSAGE", r"\b(?:dosis|posolog[ií]a|contraindicaciones?)\b|\b(?:tomar|consumir|ingerir)\s+\d|\b\d+\s*(?:veces|c[aá]psulas?|cucharadas?|gotas|comprimidos?)\s+(?:al|por|cada)\b"),
     ("HEALTH_PURPOSE", r"(?:para\s+(?:la\s+)?salud\b)|(?:nutr(?:ir|e|ici[oó]n)|diseñad[oa]\s+para|destinad[oa]\s+a|orientad[oa]\s+a).{0,100}\b(?:articulaciones|huesos|organismo|salud|musculos|m[uú]sculos|inmunidad|defensas)\b"),
     ("HEALTH", r"\b(?:cura|curar|previene|prevenir|trata|tratamiento|medicinal|antiinflamatori[oa]s?|antioxidantes?|analg[eé]sic[oa]s?|terap[eé]utic[oa]s?|diab[eé]tic[oa]s?)\b|beneficio\s+(?:sanitario|para la salud)|\b(?:reduce|disminuye|mejora|fortalece|alivia|contribuye|ayuda|protege|favorece|promueve|regula|estimula|refuerza|apoya|mantiene)\b.{0,90}\b(?:salud|dolor|articulacion|articulaciones|colesterol|inmun|digesti[oó]n|muscular|m[uú]sculos|huesos|defensas|organismo|glucosa|presi[oó]n|coraz[oó]n|bienestar|absorci[oó]n|circulaci[oó]n)\w*"),
@@ -72,7 +72,7 @@ def avoid_repetition(fields):
     """Never fill missing copy with templates or a repeated title."""
     held = []
     seen = {key(fields[k]["value"]) for k in ("title", "short_title") if k in fields}
-    for field in ("short_description", "description", "seo_description"):
+    for field in ("description", "short_description", "seo_description"):
         if field not in fields:
             continue
         text = key(fields[field]["value"])

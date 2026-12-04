@@ -468,3 +468,21 @@ def test_simplified_tags_remain_eligible_for_explicit_additive_update_after_link
         assert after["approved"]
         assert "tags" in after["send_fields"]
         assert after["fields"]["tiendanube"]["tags"]
+
+
+def test_documentary_cards_also_separate_repeated_copy_from_useful_descriptions(engine, factory):
+    from app.services.documental.commercial_claims import key
+    with Session(engine) as db:
+        flow = CommercialFlow(db, USER)
+        job = flow.create(str(uuid4()), [IDENT], background=False, simple=True)
+        flow.step(job['id'], job['revision'])
+        card = cards(flow, job['id'])['items'][0]
+        assert card['fields']['description']
+        seen = {key(card['fields']['title'])}
+        for name in ('description', 'short_description', 'seo_description'):
+            candidate = card['changes'].get(name)
+            if candidate:
+                assert key(candidate['value']) not in seen
+                seen.add(key(candidate['value']))
+        assert all(f['state'] == 'PENDING' for f in db.get(Dossier, IDENT).facts)
+        assert 'editorial_warnings' in card

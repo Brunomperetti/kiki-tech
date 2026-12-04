@@ -185,8 +185,8 @@ def resources(job_id: UUID, ecomm_id: VariantId, db: Session = Depends(get_db), 
 
 class AddResource(Strict):
     expected_version: int = Field(ge=0)
-    document_id: str = Field(pattern=r"^local-[a-f0-9]{32}$")
-    document_version: int = Field(ge=1)
+    document_id: str | None = Field(default=None, pattern=r"^local-[a-f0-9]{32}$")
+    document_version: int | None = Field(default=None, ge=1)
     url: str = Field(min_length=1, max_length=1000)
     kind: Literal["IMAGE", "VIDEO"]
     confirm: Literal[True]
