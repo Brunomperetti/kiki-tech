@@ -1,0 +1,180 @@
+{
+  "kind": "SYNTHETIC_COMMERCIAL_QUALITY_CASES_NOT_REAL_RESEARCH",
+  "cases": [
+    {
+      "kind": "suplemento",
+      "source": {
+        "product_name": "Flexiva Caps",
+        "variant_description": "60 cápsulas",
+        "brand": "Marca de prueba",
+        "is_combo": false,
+        "parent_is_combo": false,
+        "gtin": null,
+        "barcode": null
+      },
+      "fields": {
+        "title": "Flexiva Caps · 60 cápsulas",
+        "short_title": "Flexiva Caps",
+        "short_description": "Envase de 60 cápsulas para identificar esta presentación comercial.",
+        "description": "El formato en cápsulas se ofrece en un envase individual. Ayuda a las articulaciones. Envase de 60 cápsulas para identificar esta presentación comercial.",
+        "brand": "Marca de prueba",
+        "manufacturer": "Fabricante de prueba",
+        "presentation": "60 cápsulas",
+        "characteristics": "Presentación comercial: 60 cápsulas.",
+        "details": "Formato identificado en las referencias del catálogo. Ayuda a las articulaciones.",
+        "category": "Suplementos",
+        "subcategory": "Cápsulas",
+        "seo_title": "Flexiva Caps 60 cápsulas",
+        "seo_description": "Envase de 60 cápsulas para identificar esta presentación comercial. Consultá esta presentación y sus detalles comerciales.",
+        "seo_keywords": "Flexiva Caps, Suplementos, 60 cápsulas"
+      },
+      "safe_description": [
+        "El formato en cápsulas se ofrece en un envase individual.",
+        "Envase de 60 cápsulas para identificar esta presentación comercial."
+      ],
+      "critical": "Ayuda a las articulaciones.",
+      "category": "Suplementos",
+      "subcategory": "Cápsulas"
+    },
+    {
+      "kind": "alimento",
+      "source": {
+        "product_name": "Semillas Norte",
+        "variant_description": "250 g",
+        "brand": "Marca de prueba",
+        "is_combo": false,
+        "parent_is_combo": false,
+        "gtin": null,
+        "barcode": null
+      },
+      "fields": {
+        "title": "Semillas Norte · 250 g",
+        "short_title": "Semillas Norte",
+        "short_description": "Mezcla de semillas presentada en bolsa de 250 g.",
+        "description": "Una mezcla de semillas para incorporar a ensaladas y sopas. Contiene vitamina C. Mezcla de semillas presentada en bolsa de 250 g.",
+        "brand": "Marca de prueba",
+        "manufacturer": "Fabricante de prueba",
+        "presentation": "250 g",
+        "characteristics": "Presentación comercial: 250 g.",
+        "details": "Formato identificado en las referencias del catálogo. Contiene vitamina C.",
+        "category": "Alimentos",
+        "subcategory": "Semillas",
+        "seo_title": "Semillas Norte 250 g",
+        "seo_description": "Mezcla de semillas presentada en bolsa de 250 g. Consultá esta presentación y sus detalles comerciales.",
+        "seo_keywords": "Semillas Norte, Alimentos, 250 g"
+      },
+      "safe_description": [
+        "Una mezcla de semillas para incorporar a ensaladas y sopas.",
+        "Mezcla de semillas presentada en bolsa de 250 g."
+      ],
+      "critical": "Contiene vitamina C.",
+      "category": "Alimentos",
+      "subcategory": "Semillas"
+    },
+    {
+      "kind": "bebida",
+      "source": {
+        "product_name": "Agua Sierra",
+        "variant_description": "500 ml",
+        "brand": "Marca de prueba",
+        "is_combo": false,
+        "parent_is_combo": false,
+        "gtin": null,
+        "barcode": null
+      },
+      "fields": {
+        "title": "Agua Sierra · 500 ml",
+        "short_title": "Agua Sierra",
+        "short_description": "Agua en botella individual de 500 ml.",
+        "description": "La presentación individual permite elegir este formato en el catálogo. Mejora la salud cardiovascular. Agua en botella individual de 500 ml.",
+        "brand": "Marca de prueba",
+        "manufacturer": "Fabricante de prueba",
+        "presentation": "500 ml",
+        "characteristics": "Presentación comercial: 500 ml.",
+        "details": "Formato identificado en las referencias del catálogo. Mejora la salud cardiovascular.",
+        "category": "Bebidas",
+        "subcategory": "Agua",
+        "seo_title": "Agua Sierra 500 ml",
+        "seo_description": "Agua en botella individual de 500 ml. Consultá esta presentación y sus detalles comerciales.",
+        "seo_keywords": "Agua Sierra, Bebidas, 500 ml"
+      },
+      "safe_description": [
+        "La presentación individual permite elegir este formato en el catálogo.",
+        "Agua en botella individual de 500 ml."
+      ],
+      "critical": "Mejora la salud cardiovascular.",
+      "category": "Bebidas",
+      "subcategory": "Agua"
+    },
+    {
+      "kind": "almacen",
+      "source": {
+        "product_name": "Arroz del Valle",
+        "variant_description": "1 kg",
+        "brand": "Marca de prueba",
+        "is_combo": false,
+        "parent_is_combo": false,
+        "gtin": null,
+        "barcode": null
+      },
+      "fields": {
+        "title": "Arroz del Valle · 1 kg",
+        "short_title": "Arroz del Valle",
+        "short_description": "Arroz largo fino en paquete de 1 kg.",
+        "description": "El formato de un kilogramo se ofrece como paquete individual. Sin gluten. Arroz largo fino en paquete de 1 kg.",
+        "brand": "Marca de prueba",
+        "manufacturer": "Fabricante de prueba",
+        "presentation": "1 kg",
+        "characteristics": "Presentación comercial: 1 kg.",
+        "details": "Formato identificado en las referencias del catálogo. Sin gluten.",
+        "category": "Almacén",
+        "subcategory": "Arroz",
+        "seo_title": "Arroz del Valle 1 kg",
+        "seo_description": "Arroz largo fino en paquete de 1 kg. Consultá esta presentación y sus detalles comerciales.",
+        "seo_keywords": "Arroz del Valle, Almacén, 1 kg"
+      },
+      "safe_description": [
+        "El formato de un kilogramo se ofrece como paquete individual.",
+        "Arroz largo fino en paquete de 1 kg."
+      ],
+      "critical": "Sin gluten.",
+      "category": "Almacén",
+      "subcategory": "Arroz"
+    },
+    {
+      "kind": "pack",
+      "source": {
+        "product_name": "Agua Sierra Pack",
+        "variant_description": "pack x6 de 500 ml",
+        "brand": "Marca de prueba",
+        "is_combo": true,
+        "parent_is_combo": false,
+        "gtin": null,
+        "barcode": null
+      },
+      "fields": {
+        "title": "Agua Sierra Pack · pack x6 de 500 ml",
+        "short_title": "Agua Sierra Pack",
+        "short_description": "Pack x6: seis botellas de agua de 500 ml cada una.",
+        "description": "Este pack reúne seis unidades de la misma presentación individual. Fortalece las defensas. Pack x6: seis botellas de agua de 500 ml cada una.",
+        "brand": "Marca de prueba",
+        "manufacturer": "Fabricante de prueba",
+        "presentation": "pack x6 de 500 ml",
+        "characteristics": "Presentación comercial: pack x6 de 500 ml.",
+        "details": "Formato identificado en las referencias del catálogo. Fortalece las defensas.",
+        "category": "Bebidas",
+        "subcategory": "Agua",
+        "seo_title": "Agua Sierra Pack pack x6 de 500 ml",
+        "seo_description": "Pack x6: seis botellas de agua de 500 ml cada una. Consultá esta presentación y sus detalles comerciales.",
+        "seo_keywords": "Agua Sierra Pack, Bebidas, pack x6 de 500 ml"
+      },
+      "safe_description": [
+        "Este pack reúne seis unidades de la misma presentación individual.",
+        "Pack x6: seis botellas de agua de 500 ml cada una."
+      ],
+      "critical": "Fortalece las defensas.",
+      "category": "Bebidas",
+      "subcategory": "Agua"
+    }
+  ]
+}

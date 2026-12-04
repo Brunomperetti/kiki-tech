@@ -51,7 +51,7 @@ def compare(identity, candidate):
         blockers.append("URL candidata inválida")
     measure = relation(str(name) + " " + str(presentation), title)
     url_measure = relation(str(name) + " " + str(presentation), path)
-    if url_measure == "CONFLICT":
+    if candidate.get("url") and url_measure == "CONFLICT":
         blockers.append("Contenido o cantidad incompatible en la URL candidata")
     if measure == "CONFLICT":
         blockers.append("Presentación o cantidad comercial incompatible")

@@ -3,17 +3,22 @@ export type WebResearch = {
   usage: { input_tokens: number | null; output_tokens: number | null; search_calls: number; web_tool_calls: number };
   cost: { usd: string | null; kind: string; reason?: string };
   failure?: { code: string; message: string };
-  field_references?: Record<string, { value: string; kind: string; references: Array<{ url: string; provider_urls: string[] }> }>;
+  field_references?: Record<string, { value: string; kind: string; fragments?: Array<{ text: string; citations: string[] }>; references: Array<{ url: string; provider_urls: string[] }> }>;
+  held_claims?: Array<{ field: string; text: string; code: string; required_evidence: string; reason: string; citations: string[] }>;
+  content_revalidated_from_stored?: boolean;
   citation_kind?: string; stored_response_reprocess_available?: boolean; stored_response_revalidated?: boolean;
   identity?: { name?: string; brand?: string; gtin?: string; presentation?: string };
-  sources_consulted: string[]; held_fields: { field: string; reason: string }[];
+  sources_consulted: string[]; held_fields: { field: string; reason: string; text?: string; partial?: boolean }[];
   contradictions: { field: string; reason: string }[]; missing: string[];
 };
-export function CommercialWebResearch({ data, reprocess, disabled }: { data: WebResearch; reprocess?: () => void; disabled?: boolean }) {
+export function CommercialWebResearch({ data, reprocess, disabled, originalDocuments = 0 }: { data: WebResearch; originalDocuments?: number; reprocess?: () => void; disabled?: boolean }) {
   return <details className="commercial-citations commercial-web-research" data-testid="openai-web-research">
-    <summary>Investigación web OpenAI · {data.sources_consulted.length} fuentes · {data.failure ? "Intento sin propuesta válida" : data.fresh ? "Para revisar" : "Revisión vencida"}</summary>
+    <summary>Investigación web OpenAI · {data.sources_consulted.length} fuentes · {Object.keys(data.field_references || {}).length} campos comerciales · {data.failure ? "Intento sin propuesta válida" : data.fresh ? "Para revisar" : "Revisión vencida"}</summary>
     {data.failure && <p role="alert">{data.failure.code}: {data.failure.message}. No hay reintento pago automático.</p>}
     {data.synthetic && <p role="status"><b>PRUEBA SINTÉTICA · sin búsqueda web real ni consumo.</b></p>}
+    <p data-testid="web-research-coverage"><b>{data.sources_consulted.length} fuentes web consultadas · {Object.keys(data.field_references || {}).length} campos comerciales recuperados · {new Set([...(data.held_fields || []), ...(data.held_claims || [])].map(r => r.field)).size} campos pendientes de validación</b></p>
+    <p>{originalDocuments} documentos originales archivados en esta ficha. Las fuentes web no se cuentan como originales.</p>
+    {data.content_revalidated_from_stored && <p>Contenido recuperado de la investigación guardada con la política actual, sin nueva consulta paga y conservando su fecha.</p>}
     <p>{data.failure ? "Intento guardado pendiente de validación." : data.citation_kind === "SEARCH_SOURCE_REFERENCE" ? "Referencias por campo contrastadas con las URLs registradas por web_search; sin anotación nativa. La coincidencia de URL no prueba que la afirmación sea verdadera." : "Candidatos con citas nativas, sujetos a revisión."} No son documentos archivados, hechos verificados ni permisos de uso de imágenes.</p>
     {data.stored_response_revalidated && <p>Respuesta guardada revalidada sin otra consulta paga. Se conserva la fecha original; no se renovó su vigencia.</p>}
     {data.stored_response_reprocess_available && reprocess && <button disabled={disabled} onClick={reprocess}>Revalidar respuesta guardada · sin nueva consulta paga</button>}
@@ -22,9 +27,10 @@ export function CommercialWebResearch({ data, reprocess, disabled }: { data: Web
     <p>{data.usage.search_calls} búsquedas · {data.usage.web_tool_calls} llamadas de herramienta · {data.usage.input_tokens ?? "?"} tokens de entrada · {data.usage.output_tokens ?? "?"} de salida.</p>
     <p>{data.cache_reused ? "Resultado reutilizado, sin nueva consulta paga. Costo del intento original: " : "Costo calculado del intento: "}{data.cost.usd === null ? "no disponible; consultar facturación de OpenAI" : `USD ${data.cost.usd} según consumo y tarifas configuradas; no es factura`}</p>
     {!data.fresh && !data.failure && <p role="status">La investigación conserva su fecha original y está vencida. Podés consultar los candidatos; el guardado con este respaldo sigue bloqueado por vigencia.</p>}
-    {data.field_references && <details><summary>Referencias contrastadas por campo</summary>{Object.entries(data.field_references).map(([field, r]) => <p key={field}><b>{field}</b> · {r.kind === "SEARCH_SOURCE_REFERENCE" ? "Referencia registrada por búsqueda; no cita nativa" : "Cita nativa"}{!data.fresh && ` · Candidato sin vigencia: ${r.value}`}{r.references.map(ref => <span key={ref.url}> · {ref.url} → registro del proveedor: {ref.provider_urls.join(", ")}</span>)}</p>)}</details>}
+    {data.field_references && <details><summary>Referencias contrastadas por campo</summary>{Object.entries(data.field_references).map(([field, r]) => <section key={field}><b>{field}</b> · {r.kind === "SEARCH_SOURCE_REFERENCE" ? "Referencia registrada por búsqueda; no cita nativa" : "Cita nativa"}{!data.fresh && ` · Candidato sin vigencia: ${r.value}`}{r.fragments?.map((f, i) => <p key={i}>{f.text}<small> · {f.citations.join(" · ")}</small></p>)}{r.references.map(ref => <p key={ref.url}> {ref.url} → registro del proveedor: {ref.provider_urls.join(", ")}</p>)}</section>)}</details>}
     {data.sources_consulted.map(url => <p key={url}><a href={url} target="_blank" rel="noreferrer">{url}</a></p>)}
-    {!!data.held_fields.length && <p>Requieren evidencia reforzada: {data.held_fields.map(r => `${r.field}: ${r.reason}`).join(" · ")}</p>}
+    {!!data.held_fields.length && <p>Pendientes por campo: {data.held_fields.map(r => `${r.field}: ${r.reason}${r.text ? ` · ${r.text}` : ""}`).join(" · ")}</p>}
+    {!!data.held_claims?.length && <details data-testid="held-web-claims"><summary>Afirmaciones técnicas o sanitarias · pendientes de evidencia reforzada</summary>{data.held_claims.map((r, i) => <section key={i}><b>{r.field} · {r.code}</b><blockquote>{r.text}</blockquote><p>{r.required_evidence}. {r.reason}. No se incorpora al texto comercial ni se aprueba con la ficha.</p><small>Referencias candidatas: {r.citations.join(" · ") || "Sin referencia contrastada"}</small></section>)}</details>}
     {!!data.contradictions.length && <p role="status">Diferencias: {data.contradictions.map(r => `${r.field}: ${r.reason}`).join(" · ")}</p>}
     {!!data.missing.length && <p>Pendientes: {data.missing.join(", ")}</p>}
   </details>;

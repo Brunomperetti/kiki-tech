@@ -1,0 +1,253 @@
+{
+  "kind": "SYNTHETIC_COMMERCIAL_QUALITY_COMPARISON_NOT_PRODUCTION",
+  "baseline_main": "ae3530d",
+  "fixture_sha256": "991603a5bf90a0ada1ce0b6b6eb403900247151e5dcc48edd646956a43289909",
+  "new_paid_calls": 0,
+  "actual_ultraflex_payload_available_locally": false,
+  "cases": [
+    {
+      "case": "suplemento",
+      "before": {
+        "case": "suplemento",
+        "fields": 12,
+        "description": null,
+        "held_fields": [
+          "description",
+          "details"
+        ],
+        "held_claims": [],
+        "facts_verified": false
+      },
+      "after": {
+        "case": "suplemento",
+        "fields": 13,
+        "description": "El formato en cápsulas se ofrece en un envase individual. Envase de 60 cápsulas para identificar esta presentación comercial.",
+        "held_fields": [
+          "description",
+          "details"
+        ],
+        "held_claims": [
+          {
+            "field": "description",
+            "text": "Ayuda a las articulaciones.",
+            "code": "HEALTH",
+            "reason": "Afirmación candidata que requiere evidencia reforzada",
+            "required_evidence": "Respaldo específico de la afirmación sanitaria y revisión humana",
+            "citations": [
+              "https://manufacturer.example.org/products/suplemento-60-cápsulas"
+            ],
+            "verified": false,
+            "approvable_as_web_content": false
+          },
+          {
+            "field": "details",
+            "text": "Ayuda a las articulaciones.",
+            "code": "HEALTH",
+            "reason": "Afirmación candidata que requiere evidencia reforzada",
+            "required_evidence": "Respaldo específico de la afirmación sanitaria y revisión humana",
+            "citations": [
+              "https://manufacturer.example.org/products/suplemento-60-cápsulas"
+            ],
+            "verified": false,
+            "approvable_as_web_content": false
+          }
+        ],
+        "facts_verified": false
+      }
+    },
+    {
+      "case": "alimento",
+      "before": {
+        "case": "alimento",
+        "fields": 12,
+        "description": null,
+        "held_fields": [
+          "description",
+          "details"
+        ],
+        "held_claims": [],
+        "facts_verified": false
+      },
+      "after": {
+        "case": "alimento",
+        "fields": 13,
+        "description": "Una mezcla de semillas para incorporar a ensaladas y sopas. Mezcla de semillas presentada en bolsa de 250 g.",
+        "held_fields": [
+          "description",
+          "details"
+        ],
+        "held_claims": [
+          {
+            "field": "description",
+            "text": "Contiene vitamina C.",
+            "code": "COMPOSITION",
+            "reason": "Afirmación candidata que requiere evidencia reforzada",
+            "required_evidence": "Composición específica del fabricante para esta variante",
+            "citations": [
+              "https://manufacturer.example.org/products/alimento-250-g"
+            ],
+            "verified": false,
+            "approvable_as_web_content": false
+          },
+          {
+            "field": "details",
+            "text": "Contiene vitamina C.",
+            "code": "COMPOSITION",
+            "reason": "Afirmación candidata que requiere evidencia reforzada",
+            "required_evidence": "Composición específica del fabricante para esta variante",
+            "citations": [
+              "https://manufacturer.example.org/products/alimento-250-g"
+            ],
+            "verified": false,
+            "approvable_as_web_content": false
+          }
+        ],
+        "facts_verified": false
+      }
+    },
+    {
+      "case": "bebida",
+      "before": {
+        "case": "bebida",
+        "fields": 12,
+        "description": null,
+        "held_fields": [
+          "description",
+          "details"
+        ],
+        "held_claims": [],
+        "facts_verified": false
+      },
+      "after": {
+        "case": "bebida",
+        "fields": 13,
+        "description": "La presentación individual permite elegir este formato en el catálogo. Agua en botella individual de 500 ml.",
+        "held_fields": [
+          "description",
+          "details"
+        ],
+        "held_claims": [
+          {
+            "field": "description",
+            "text": "Mejora la salud cardiovascular.",
+            "code": "HEALTH",
+            "reason": "Afirmación candidata que requiere evidencia reforzada",
+            "required_evidence": "Respaldo específico de la afirmación sanitaria y revisión humana",
+            "citations": [
+              "https://manufacturer.example.org/products/bebida-500-ml"
+            ],
+            "verified": false,
+            "approvable_as_web_content": false
+          },
+          {
+            "field": "details",
+            "text": "Mejora la salud cardiovascular.",
+            "code": "HEALTH",
+            "reason": "Afirmación candidata que requiere evidencia reforzada",
+            "required_evidence": "Respaldo específico de la afirmación sanitaria y revisión humana",
+            "citations": [
+              "https://manufacturer.example.org/products/bebida-500-ml"
+            ],
+            "verified": false,
+            "approvable_as_web_content": false
+          }
+        ],
+        "facts_verified": false
+      }
+    },
+    {
+      "case": "almacen",
+      "before": {
+        "case": "almacen",
+        "fields": 12,
+        "description": null,
+        "held_fields": [
+          "description",
+          "details"
+        ],
+        "held_claims": [],
+        "facts_verified": false
+      },
+      "after": {
+        "case": "almacen",
+        "fields": 13,
+        "description": "El formato de un kilogramo se ofrece como paquete individual. Arroz largo fino en paquete de 1 kg.",
+        "held_fields": [
+          "description",
+          "details"
+        ],
+        "held_claims": [
+          {
+            "field": "description",
+            "text": "Sin gluten.",
+            "code": "ALLERGENS",
+            "reason": "Afirmación candidata que requiere evidencia reforzada",
+            "required_evidence": "Declaración vigente de alérgenos para esta variante",
+            "citations": [
+              "https://manufacturer.example.org/products/almacen-1-kg"
+            ],
+            "verified": false,
+            "approvable_as_web_content": false
+          },
+          {
+            "field": "details",
+            "text": "Sin gluten.",
+            "code": "ALLERGENS",
+            "reason": "Afirmación candidata que requiere evidencia reforzada",
+            "required_evidence": "Declaración vigente de alérgenos para esta variante",
+            "citations": [
+              "https://manufacturer.example.org/products/almacen-1-kg"
+            ],
+            "verified": false,
+            "approvable_as_web_content": false
+          }
+        ],
+        "facts_verified": false
+      }
+    },
+    {
+      "case": "pack",
+      "before": {
+        "case": "pack",
+        "error": "La identidad investigada no corresponde inequívocamente a la variante; no se proponen cambios",
+        "fields": 0
+      },
+      "after": {
+        "case": "pack",
+        "fields": 13,
+        "description": "Este pack reúne seis unidades de la misma presentación individual. Pack x6: seis botellas de agua de 500 ml cada una.",
+        "held_fields": [
+          "description",
+          "details"
+        ],
+        "held_claims": [
+          {
+            "field": "description",
+            "text": "Fortalece las defensas.",
+            "code": "HEALTH",
+            "reason": "Afirmación candidata que requiere evidencia reforzada",
+            "required_evidence": "Respaldo específico de la afirmación sanitaria y revisión humana",
+            "citations": [
+              "https://manufacturer.example.org/products/pack-pack-x6-de-500-ml"
+            ],
+            "verified": false,
+            "approvable_as_web_content": false
+          },
+          {
+            "field": "details",
+            "text": "Fortalece las defensas.",
+            "code": "HEALTH",
+            "reason": "Afirmación candidata que requiere evidencia reforzada",
+            "required_evidence": "Respaldo específico de la afirmación sanitaria y revisión humana",
+            "citations": [
+              "https://manufacturer.example.org/products/pack-pack-x6-de-500-ml"
+            ],
+            "verified": false,
+            "approvable_as_web_content": false
+          }
+        ],
+        "facts_verified": false
+      }
+    }
+  ]
+}

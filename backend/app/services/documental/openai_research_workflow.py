@@ -64,7 +64,13 @@ def cached(db, key, hours):
     for record in records:
         attempt = record.payload[0]
         result = attempt.get("result") if attempt.get("state") == "COMPLETED" else next((r.get("result") for r in reversed(attempt.get("validation_history", [])) if r.get("policy") == web.CITATION_POLICY and r.get("state") == "COMPLETED"), None)
-        if attempt.get("cache_key") == key and result and result.get("fields"):
+        if attempt.get("cache_key") == key and result:
+            try:
+                result = web.revalidate_content(result, attempt["identity"])
+            except (ValueError, KeyError):
+                continue
+            if not result.get("fields"):
+                continue
             when = datetime.fromisoformat(result["researched_at"])
             if when.tzinfo and timedelta(0) <= now() - when <= timedelta(hours=hours):
                 return record.source, deepcopy(result)
@@ -219,21 +225,29 @@ def proposals(row, source):
             info["fingerprint"] = digest(info)
             return {}, info
         return {}, None
+    result = web.revalidate_content(result, source)
     when = datetime.fromisoformat(result["researched_at"])
     fresh = when.tzinfo is not None and timedelta(0) <= now() - when <= timedelta(hours=get_settings().kiki_openai_research_cache_hours)
     current = identity_pin(source) == row["expected_identity_v2"]
     held = deepcopy(result["held_fields"])
     safe = {}
+    held_claims = deepcopy(result.get("held_claims", []))
     for key, field in result["fields"].items():
-        reason = web.field_identity_issue(source, key, field["value"])
-        if web.CRITICAL.search(field["value"]):
-            reason = "Afirmación crítica del resultado guardado: requiere evidencia reforzada"
+        field = deepcopy(field)
+        value, fragments, pending = web.claims.separate(field["value"], key, field["citations"])
+        held_claims.extend(pending)
+        reason = web.field_identity_issue(source, key, value)
+        if not value:
+            reason = "Sin afirmaciones comerciales independientes; requiere evidencia reforzada"
+        field.update(value=value, fragments=fragments, clauses=[p["text"] for p in fragments])
+        if pending:
+            held.append({"field": key, "reason": "Afirmaciones críticas separadas del resultado guardado", "partial": bool(value)})
         if reason:
             held.append({"field": key, "reason": reason})
         else:
             safe[key] = field
     eligible = safe if fresh and current and row["state"] != "RUNNING" else {}
-    return deepcopy(eligible), {"response_id": result["response_id"], "model": result["model"], "researched_at": result["researched_at"], "provenance": result["provenance"], "identity": result["identity"], "identity_validation": result["identity_validation"], "citation_kind": result.get("citation_kind", "NATIVE_URL_CITATION"), "stored_response_revalidated": result.get("stored_response_revalidated", False), "field_references": {k: {"value": f["value"], "kind": f.get("citation_kind", "NATIVE_URL_CITATION"), "references": f.get("reference_matches", [])} for k, f in safe.items()}, "usage": result["usage"], "cost": result["cost"], "sources_consulted": result["sources_consulted"], "held_fields": held, "contradictions": result["contradictions"], "missing": result["missing"], "original_archived": False, "fresh": fresh, "synthetic": result.get("synthetic", False), "cache_reused": row.get("automation", {}).get("openai_cache_reused", False), "fingerprint": digest(result)}
+    return deepcopy(eligible), {"response_id": result["response_id"], "model": result["model"], "researched_at": result["researched_at"], "provenance": result["provenance"], "identity": result["identity"], "identity_validation": result["identity_validation"], "content_policy": web.claims.POLICY, "content_revalidated_from_stored": result.get("content_revalidated_from_stored", False), "held_claims": held_claims, "citation_kind": result.get("citation_kind", "NATIVE_URL_CITATION"), "stored_response_revalidated": result.get("stored_response_revalidated", False), "field_references": {k: {"value": f["value"], "kind": f.get("citation_kind", "NATIVE_URL_CITATION"), "references": f.get("reference_matches", []), "fragments": f.get("fragments", [])} for k, f in safe.items()}, "usage": result["usage"], "cost": result["cost"], "sources_consulted": result["sources_consulted"], "held_fields": held, "contradictions": result["contradictions"], "missing": result["missing"], "original_archived": False, "fresh": fresh, "synthetic": result.get("synthetic", False), "cache_reused": row.get("automation", {}).get("openai_cache_reused", False), "fingerprint": digest(result)}
 
 
 def promote(flow, job_id, expected_version, target, reason):
@@ -300,7 +314,7 @@ def revalidate_stored(flow, job_id, eid, expected_revision):
     if not isinstance(texts, list) or len(texts) != 1 or not isinstance(texts[0], str) or len(texts[0]) > 65000 or not receipt.get("provider_response_id", "").startswith("resp_"):
         raise ValueError("No se conservó una respuesta suficiente para revalidarla sin consultar al proveedor")
     input_digest = digest({"trace": trace, "identity": receipt["identity"], "response_id": receipt["provider_response_id"], "model": receipt["model"], "finished_at": receipt["finished_at"], "usage": receipt.get("usage_reported")})
-    key = digest([web.CITATION_POLICY, input_digest])
+    key = digest([web.CITATION_POLICY, web.claims.POLICY, input_digest])
     if row["automation"].get("openai_revalidation_key") == key:
         flow.db.rollback()
         return flow.detail(job_id)
@@ -324,7 +338,7 @@ def revalidate_stored(flow, job_id, eid, expected_revision):
     raw = {"id": receipt["provider_response_id"], "status": "completed", "model": receipt["model"],
            "usage": {**metered, "input_tokens_details": {"cached_tokens": metered.get("cached_input_tokens")}},
            "output": [*calls, {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": texts[0], "annotations": annotations}]}]}
-    event = {"policy": web.CITATION_POLICY, "input_digest": input_digest, "key": key, "at": now().isoformat(), "by": str(flow.session.id), "network_requests": 0, "new_paid_requests": 0, "envelope_origin": "DERIVED_FROM_STORED_PROVIDER_TRACE"}
+    event = {"content_policy": web.claims.POLICY, "policy": web.CITATION_POLICY, "input_digest": input_digest, "key": key, "at": now().isoformat(), "by": str(flow.session.id), "network_requests": 0, "new_paid_requests": 0, "envelope_origin": "DERIVED_FROM_STORED_PROVIDER_TRACE"}
     rows = deepcopy(job.items)
     target = next(r for r in rows if r["ecomm_id"] == eid)
     try:

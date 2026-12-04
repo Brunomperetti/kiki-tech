@@ -247,7 +247,14 @@ def card(flow, row, catalog=None, *, budget_checked=False):
             facts.append(secondary)
     proposed, missing = card_proposals(facts, enhanced=enhanced)
     from .documental.openai_research_workflow import proposals as web_proposals
+    try:
+        options = option_snapshot(flow.db, str(get_settings().tiendanube_store_id))
+    except ValueError:
+        options = {"categories": [], "captured_at": None}
     web_fields, web_info = web_proposals(row, source)
+    if web_info and web_fields:
+        from .documental.commercial_claims import taxonomy_candidates
+        taxonomy_candidates(web_fields, web_info, options)
     proposed.update(web_fields)
     # A name alone can support a partial title, never an inferred presentation.
     if "title" not in proposed and source.get("product_name"):
@@ -258,6 +265,11 @@ def card(flow, row, catalog=None, *, budget_checked=False):
                 "evidence_ids": ["api:" + eid + ":product_name"],
                 "clauses": [value],
             }
+    if web_info:
+        # Do not mask a missing researched description with the deterministic
+        # catalogue-name fallback. Existing saved content is never erased.
+        from .documental.commercial_claims import avoid_repetition
+        web_info["held_fields"].extend(avoid_repetition(proposed))
     fields = deepcopy(saved["fields"])
     from .commercial_incremental import compare_fields, same
     comparisons = compare_fields(saved["fields"], proposed, prior_approval)
@@ -266,10 +278,6 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     for key, value in changes.items():
         if not fields.get(key):
             fields[key] = deepcopy(value["value"])
-    try:
-        options = option_snapshot(flow.db, str(get_settings().tiendanube_store_id))
-    except ValueError:
-        options = {"categories": [], "captured_at": None}
     from .commercial_flow import category_suggestions
 
     categories = category_suggestions(fields, facts, options, flow.db)["candidates"]
@@ -616,7 +624,7 @@ def approve(flow, ident, choices):
                 retained_with_same_support = merged.get(key) == web_candidate["value"] == before["current"].get(key)
                 if not changed_with_support and not retained_with_same_support:
                     continue
-                web_decisions[key] = {"value": merged[key], "citations": web_candidate["citations"], "response_id": before["web_research"]["response_id"], "provenance": "HUMAN_REVIEWED_OPENAI_WEB_CANDIDATE", "citation_kind": web_candidate.get("citation_kind", "NATIVE_URL_CITATION"), "reference_matches": web_candidate.get("reference_matches", []), "verified_documentary_fact": False, "values_retained": retained_with_same_support}
+                web_decisions[key] = {"value": merged[key], "citations": web_candidate["citations"], "response_id": before["web_research"]["response_id"], "provenance": "HUMAN_REVIEWED_OPENAI_WEB_CANDIDATE", "citation_kind": web_candidate.get("citation_kind", "NATIVE_URL_CITATION"), "reference_matches": web_candidate.get("reference_matches", []), "fragments": web_candidate.get("fragments", []), "content_policy": before["web_research"].get("content_policy"), "verified_documentary_fact": False, "values_retained": retained_with_same_support}
 
             if web_decisions:
                 references = deepcopy(merged.get("sources", []))
