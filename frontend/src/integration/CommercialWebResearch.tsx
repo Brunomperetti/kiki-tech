@@ -3,20 +3,26 @@ export type WebResearch = {
   usage: { input_tokens: number | null; output_tokens: number | null; search_calls: number; web_tool_calls: number };
   cost: { usd: string | null; kind: string; reason?: string };
   failure?: { code: string; message: string };
+  field_references?: Record<string, { value: string; kind: string; references: Array<{ url: string; provider_urls: string[] }> }>;
+  citation_kind?: string; stored_response_reprocess_available?: boolean; stored_response_revalidated?: boolean;
   identity?: { name?: string; brand?: string; gtin?: string; presentation?: string };
   sources_consulted: string[]; held_fields: { field: string; reason: string }[];
   contradictions: { field: string; reason: string }[]; missing: string[];
 };
-export function CommercialWebResearch({ data }: { data: WebResearch }) {
+export function CommercialWebResearch({ data, reprocess, disabled }: { data: WebResearch; reprocess?: () => void; disabled?: boolean }) {
   return <details className="commercial-citations commercial-web-research" data-testid="openai-web-research">
     <summary>Investigación web OpenAI · {data.sources_consulted.length} fuentes · {data.failure ? "Intento sin propuesta válida" : data.fresh ? "Para revisar" : "Revisión vencida"}</summary>
     {data.failure && <p role="alert">{data.failure.code}: {data.failure.message}. No hay reintento pago automático.</p>}
     {data.synthetic && <p role="status"><b>PRUEBA SINTÉTICA · sin búsqueda web real ni consumo.</b></p>}
-    <p>Candidatos con citas nativas. No son documentos archivados, hechos verificados ni permisos de uso de imágenes.</p>
+    <p>{data.failure ? "Intento guardado pendiente de validación." : data.citation_kind === "SEARCH_SOURCE_REFERENCE" ? "Referencias por campo contrastadas con las URLs registradas por web_search; sin anotación nativa. La coincidencia de URL no prueba que la afirmación sea verdadera." : "Candidatos con citas nativas, sujetos a revisión."} No son documentos archivados, hechos verificados ni permisos de uso de imágenes.</p>
+    {data.stored_response_revalidated && <p>Respuesta guardada revalidada sin otra consulta paga. Se conserva la fecha original; no se renovó su vigencia.</p>}
+    {data.stored_response_reprocess_available && reprocess && <button disabled={disabled} onClick={reprocess}>Revalidar respuesta guardada · sin nueva consulta paga</button>}
     {data.identity && <p>Identidad encontrada: {data.identity.name || "Nombre pendiente"} · {data.identity.brand || "Marca pendiente"} · {data.identity.presentation || "Presentación pendiente"} · EAN {data.identity.gtin || "no acreditado por la fuente"}. Comparar con la variante Ecomm-App antes de aprobar; no implica vinculación automática.</p>}
     <p>{data.model} · {new Date(data.researched_at).toLocaleString("es-AR")} · {data.response_id}</p>
     <p>{data.usage.search_calls} búsquedas · {data.usage.web_tool_calls} llamadas de herramienta · {data.usage.input_tokens ?? "?"} tokens de entrada · {data.usage.output_tokens ?? "?"} de salida.</p>
     <p>{data.cache_reused ? "Resultado reutilizado, sin nueva consulta paga. Costo del intento original: " : "Costo calculado del intento: "}{data.cost.usd === null ? "no disponible; consultar facturación de OpenAI" : `USD ${data.cost.usd} según consumo y tarifas configuradas; no es factura`}</p>
+    {!data.fresh && !data.failure && <p role="status">La investigación conserva su fecha original y está vencida. Podés consultar los candidatos; el guardado con este respaldo sigue bloqueado por vigencia.</p>}
+    {data.field_references && <details><summary>Referencias contrastadas por campo</summary>{Object.entries(data.field_references).map(([field, r]) => <p key={field}><b>{field}</b> · {r.kind === "SEARCH_SOURCE_REFERENCE" ? "Referencia registrada por búsqueda; no cita nativa" : "Cita nativa"}{!data.fresh && ` · Candidato sin vigencia: ${r.value}`}{r.references.map(ref => <span key={ref.url}> · {ref.url} → registro del proveedor: {ref.provider_urls.join(", ")}</span>)}</p>)}</details>}
     {data.sources_consulted.map(url => <p key={url}><a href={url} target="_blank" rel="noreferrer">{url}</a></p>)}
     {!!data.held_fields.length && <p>Requieren evidencia reforzada: {data.held_fields.map(r => `${r.field}: ${r.reason}`).join(" · ")}</p>}
     {!!data.contradictions.length && <p role="status">Diferencias: {data.contradictions.map(r => `${r.field}: ${r.reason}`).join(" · ")}</p>}

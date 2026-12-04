@@ -117,6 +117,12 @@ def detail(
     return execute(db, lambda: CommercialFlow(db, session).detail(str(job_id)))
 
 
+@router.post("/{job_id}/research-revalidate/{ecomm_id}")
+def revalidate_research(job_id: UUID, ecomm_id: VariantId, body: Step, db: Session = Depends(get_db), session=Depends(require_operator)):
+    from app.services.documental.openai_research_workflow import revalidate_stored
+    return execute(db, lambda: revalidate_stored(CommercialFlow(db, session), str(job_id), ecomm_id, body.expected_revision))
+
+
 @router.get("/{job_id}/review")
 def review(
     job_id: UUID, db: Session = Depends(get_db), session=Depends(require_session)

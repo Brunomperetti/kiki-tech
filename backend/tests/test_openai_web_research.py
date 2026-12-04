@@ -82,8 +82,7 @@ def test_native_web_search_and_citations_are_required_not_model_urls():
     assert result["usage"]["search_calls"] == 1
     assert not result["original_archived"] and not result["facts_verified"]
     for change, code in [(lambda r: r.update(output=r["output"][1:]), "WEB_NOT_EXECUTED"),
-                         (lambda r: r["output"][1]["content"][0].update(annotations=[]), "NO_NATIVE_CITATIONS"),
-                         (lambda r: r["output"][0]["action"].update(sources=[]), "NO_NATIVE_CITATIONS"),
+                         (lambda r: r["output"][0]["action"].update(sources=[]), "NO_SEARCH_SOURCES"),
                          (lambda r: r.update(status="incomplete"), "INCOMPLETE")]:
         raw = deepcopy(original); change(raw)
         with pytest.raises(web.WebResearchError, match=".") as error:
@@ -379,3 +378,163 @@ def test_tls_failure_is_uncertain_and_never_retried(monkeypatch, config):
         web.call(IDENTITY, config)
     assert error.value.code == "OPENAI_RESULT_UNCERTAIN" and len(calls) == 1
     assert "PRIVATE" not in str(error.value)
+
+
+def test_no_native_annotations_uses_explicit_provider_matched_references():
+    raw = response()
+    raw["output"][1]["content"][0]["annotations"] = []
+    result = valid(raw)
+    assert result["citation_kind"] == "SEARCH_SOURCE_REFERENCE"
+    assert set(result["fields"]) == {"title", "description", "seo_title"}
+    assert not result["facts_verified"] and not result["original_archived"]
+    assert all(not match["claim_verified"] for field in result["fields"].values() for match in field["reference_matches"])
+
+
+def test_incident_ultraflex_markdown_utm_and_no_annotations_reproduction():
+    from pathlib import Path
+    fixture = json.loads((Path(__file__).parent / 'fixtures/openai-ultraflex-no-native.json').read_text())
+    raw = fixture["response"]
+    identity = {"ecomm_id": "9445383", "sku": "1505", "product_name": "SUPLEMENTO DIETARIO X 300 GRS ULTRAFLEX", "variant_description": "300 g", "gtin": "7795371459443", "is_combo": False, "parent_is_combo": False}
+    result = web.validate_response(raw, identity, expected_model="gpt-4.1-mini", max_tool_calls=4)
+    assert len(result["sources_consulted"]) == 12 and result["usage"]["search_calls"] == 1
+    assert result["usage"]["input_tokens"] == 9316 and result["usage"]["output_tokens"] == 987
+    assert len(result["fields"]) == 11
+    assert {f["field"] for f in result["held_fields"]} == {"seo_description", "ingredients"}
+    assert result["fields"]["description"]["citation_kind"] == "SEARCH_SOURCE_REFERENCE"
+    assert result["fields"]["title"]["reference_matches"][0]["provider_urls"][0].endswith("?utm_source=openai")
+    assert not result["identity_validation"]["model_ean_is_independent_verification"]
+
+
+@pytest.mark.parametrize("suffix", ["?utm_source=openai", "?utm_source=openai&utm_medium=web", "?UTM_SOURCE=openai"])
+def test_only_known_tracking_parameters_are_removed(suffix):
+    assert web.normalized_reference(URL + suffix) == web.normalized_reference(URL)
+
+
+@pytest.mark.parametrize("suffix", ["?variant=2", "?product_id=7795371459443", "?sku=2", "?presentation=pack6", "?ref=other", "?source=product", "?utm_variant=6", "?id=001", "?id=1&id=2"])
+def test_identifying_and_unknown_parameters_are_preserved(suffix):
+    assert web.normalized_reference(URL + suffix) != web.normalized_reference(URL)
+
+
+@pytest.mark.parametrize("candidate", [URL + "/other-product", "https://manufacturer.example.org/", URL + "?variant=6", "https://invented.example.org/item", URL.replace("250g", "500g")])
+def test_fallback_rejects_unconsulted_same_domain_and_wrong_variant(candidate):
+    raw = response(fields={"description": {"text": "Mix de ensayo 250 g", "citations": [candidate]}})
+    raw["output"][1]["content"][0]["annotations"] = []
+    result = valid(raw)
+    assert not result["fields"] and result["held_fields"]
+
+
+def test_repeated_model_ean_does_not_replace_distinguishing_identity():
+    source = {**IDENTITY, "gtin": "7795371459443"}
+    raw = response(source, identity={"name": "Producto totalmente diferente", "presentation": "250 g", "gtin": source["gtin"]})
+    with pytest.raises(web.WebResearchError, match="identidad"):
+        valid(raw, source)
+
+
+@pytest.mark.parametrize("key", ["title", "description", "details", "seo_title", "seo_description"])
+@pytest.mark.parametrize("text", ["Ingredientes sin declarar", "Sin gluten", "Ayuda a las articulaciones", "Consumir 2 cucharadas por día", "Fórmula con vitamina C", "Orgánico certificado", "Puede contener trazas de maní"])
+def test_critical_claims_inside_ordinary_fields_remain_held(key, text):
+    raw = response(fields={key: {"text": text, "citations": [URL]}})
+    raw["output"][1]["content"][0]["annotations"] = []
+    result = valid(raw)
+    assert not result["fields"] and result["held_fields"]
+
+
+@pytest.mark.parametrize("age_hours", [0, 36])
+@pytest.mark.parametrize("has_native", [False, True])
+def test_revalidate_stored_response_is_audited_idempotent_and_offline(engine, config, monkeypatch, age_hours, has_native):
+    with Session(engine) as db:
+        flow, job = new_flow(db)
+        raw = response()
+        # The old validator rejected native citations when source URLs differed
+        # by UTM. Replay must retain the annotation scoped only to title.
+        raw["output"][1]["content"][0]["annotations"] = raw["output"][1]["content"][0]["annotations"][:1] if has_native else []
+        for source_url in raw["output"][0]["action"]["sources"]:
+            source_url["url"] += "?utm_source=openai"
+        trace = web.diagnostic_trace(raw)
+        if has_native:
+            assert len(trace["native_annotations"]) == 1
+            trace["native_annotations"][0].pop("type", None)
+        rows = deepcopy(db.get(SourceIntakeJob, job["id"]).items)
+        source = 'OAIWEB:synthetic-stored'
+        original = {"state": "FAILED", "failure": {"code": "OPENAI_NO_NATIVE_CITATIONS"}, "model": "gpt-4.1-mini", "job_id": job["id"], "ecomm_id": IDENT, "identity": rows[0]["expected_identity_v2"], "provider_response_id": raw["id"], "provider_trace": trace, "usage_reported": web.reported_usage(raw), "finished_at": (now() - timedelta(hours=age_hours)).isoformat(), "reservation": {"tool_calls_reserved": 4}, "cost": {"usd": None, "kind": "UNKNOWN"}}
+        db.add(CatalogSnapshot(source=source, payload=[original]))
+        rows[0].update(state="BLOCKED")
+        rows[0]["automation"].update(openai_attempt=source, openai_diagnostic={"synthetic": True, "failure": original["failure"]})
+        stored = db.get(SourceIntakeJob, job["id"])
+        flow.service.queue._update(stored, rows, "SYNTHETIC_OLD_VALIDATOR_FAILURE")
+        revision = stored.revision
+        monkeypatch.setattr(web, "call", lambda *_: (_ for _ in ()).throw(AssertionError("No paid call permitted")))
+        with pytest.raises(ValueError, match="lote cambió"):
+            workflow.revalidate_stored(flow, job["id"], IDENT, revision - 1)
+        db.rollback()
+        report = workflow.revalidate_stored(flow, job["id"], IDENT, revision)
+        research = report["items"][0]["automation"]["openai_research"]
+        assert research["fields"]
+        if has_native:
+            assert research["citation_kind"] == "NATIVE_URL_CITATION"
+            assert set(research["fields"]) == {"title"}
+            assert {f["field"] for f in research["held_fields"]} == {"description", "seo_title"}
+        else:
+            assert research["citation_kind"] == "SEARCH_SOURCE_REFERENCE"
+        first_revision = flow.job(job["id"]).revision
+        again = workflow.revalidate_stored(flow, job["id"], IDENT, revision)
+        assert again["revision"] == first_revision
+        receipt = db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == source)).payload[0]
+        assert receipt["state"] == original["state"] and receipt["failure"] == original["failure"]
+        assert receipt["provider_trace"] == original["provider_trace"] and receipt["usage_reported"] == original["usage_reported"]
+        assert len(receipt["validation_history"]) == 1
+        event = receipt["validation_history"][0]
+        assert event["new_paid_requests"] == 0 and event["network_requests"] == 0
+        assert event["result"]["researched_at"] == original["finished_at"]
+        preview = cards(flow, job["id"])["items"][0]
+        assert not preview["approved"]
+        assert preview["web_research"]["fresh"] is (age_hours == 0)
+        if age_hours:
+            assert not preview["web_proposals"]
+            assert preview["web_research"]["field_references"]["title" if has_native else "description"]["value"]
+        assert workflow.pilot(db)["max_items"] == 1
+
+
+def test_presentation_conflict_inside_cited_field_is_held():
+    raw = response(fields={"description": {"text": "Mix en pack x2 de 250 g.", "citations": [URL]}})
+    raw["output"][1]["content"][0]["annotations"] = []
+    assert not valid(raw)["fields"]
+
+
+def test_consulted_url_with_a_different_valid_gtin_is_not_identity_proof():
+    identity = {**IDENTITY, "gtin": "7795371459443"}
+    wrong = "https://manufacturer.example.org/7798290581059/mix-250g"
+    raw = response(identity, fields={"title": {"text": "Mix Ensaladas y Sopas 250g", "citations": [wrong]}})
+    raw["output"][0]["action"]["sources"] = [{"type": "url", "url": wrong}]
+    raw["output"][1]["content"][0]["annotations"] = []
+    assert not valid(raw, identity)["fields"]
+
+
+def test_revalidation_route_requires_auth_and_csrf(engine):
+    from fastapi import FastAPI, HTTPException
+    from fastapi.testclient import TestClient
+    from app.api.routes.commercial_flow import router
+    from app.api.routes.commercial_exports import enabled
+    from app.core.security import require_csrf
+    from app.database.session import get_db
+    app = FastAPI(); app.include_router(router)
+    app.dependency_overrides[enabled] = lambda: None
+    def database():
+        with Session(engine) as db: yield db
+    def denied(): raise HTTPException(403, "CSRF required")
+    app.dependency_overrides[get_db] = database
+    app.dependency_overrides[require_csrf] = denied
+    with TestClient(app) as client:
+        assert client.post(f"/api/ecomm-app/workspace/commercial-flow/{uuid4()}/research-revalidate/{IDENT}", json={"expected_revision": 1, "confirm": True}).status_code == 403
+
+
+def test_cached_web_result_cannot_bypass_current_critical_claim_guards(engine, config):
+    with Session(engine) as db:
+        flow, job = new_flow(db); execute(flow, job)
+        stored = db.get(SourceIntakeJob, job["id"])
+        rows = deepcopy(stored.items)
+        rows[0]["automation"]["openai_research"]["fields"]["description"]["value"] = "Ayuda a las articulaciones"
+        flow.service.queue._update(stored, rows, "SYNTHETIC legacy cached unsafe claim")
+        preview = cards(flow, job["id"])["items"][0]
+        assert not any(i.endswith(":description") for i in preview["web_field_ids"])
+        assert any(f["field"] == "description" for f in preview["web_research"]["held_fields"])

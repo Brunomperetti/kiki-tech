@@ -737,6 +737,54 @@ class Stage4Commercial(unittest.TestCase):
                 self.assertTrue(replay["items"][0]["automation"]["openai_cache_reused"])
                 self.no_editor_writes(db)
 
+    def test_stored_search_reference_revalidation_is_concurrent_idempotent_without_cost_pg18(self):
+        from unittest.mock import patch
+        from sqlalchemy import select
+        from sqlalchemy.orm import Session
+        from app.database.models import CatalogSnapshot
+        from app.services.commercial_flow import CommercialFlow
+        from app.services.documental import openai_research_workflow as workflow
+        from app.services.documental import openai_web_research as web
+        from app.services.documental.source_intake_storage import SourceIntakeJob
+        from integration_sandbox.enrichment_fixtures import synthetic_web_response
+        from app.services.documental.source_intake_queue import now
+        actor = SimpleNamespace(id=83)
+        config = self.settings.model_copy(update={"kiki_ai_enabled": True, "kiki_ai_api_key": "SYNTHETIC", "kiki_openai_research_enabled": True})
+        with patch.object(workflow, "get_settings", lambda: config):
+            with Session(self.engine) as db:
+                flow = CommercialFlow(db, actor)
+                job = flow.create(str(uuid4()), [self.ids[0]], background=False, simple=True, research_provider="OPENAI_WEB_SEARCH")
+                record = db.get(SourceIntakeJob, job["id"])
+                rows = deepcopy(record.items)
+                raw = synthetic_web_response(rows[0]["expected_identity_v2"])
+                raw["output"][1]["content"][0]["annotations"] = []
+                raw["output"][0]["action"]["sources"][0]["url"] += "?utm_source=openai"
+                source = "OAIWEB:synthetic-revalidation"
+                receipt = {"state": "FAILED", "failure": {"code": "OPENAI_NO_NATIVE_CITATIONS"}, "identity": rows[0]["expected_identity_v2"], "job_id": job["id"], "ecomm_id": self.ids[0], "model": "gpt-4.1-mini", "provider_response_id": raw["id"], "provider_trace": web.diagnostic_trace(raw), "finished_at": now().isoformat(), "usage_reported": web.reported_usage(raw)}
+                db.add(CatalogSnapshot(source=source, payload=[receipt]))
+                rows[0].update(state="BLOCKED")
+                rows[0]["automation"].update(openai_attempt=source, openai_diagnostic={"synthetic": True, "failure": receipt["failure"]})
+                flow.service.queue._update(record, rows, "SYNTHETIC previous validator failure")
+                revision = record.revision
+            barrier = Barrier(2)
+            def worker():
+                with Session(self.engine) as db:
+                    barrier.wait(timeout=10)
+                    return workflow.revalidate_stored(CommercialFlow(db, actor), job["id"], self.ids[0], revision)["revision"]
+            with patch.object(web, "call", side_effect=AssertionError("Revalidation cannot call a provider")):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    revisions = list(pool.map(lambda _: worker(), range(2)))
+            self.assertEqual(revisions[0], revisions[1])
+            with Session(self.engine) as db:
+                stored = db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == source)).payload[0]
+                self.assertEqual(stored["provider_trace"], receipt["provider_trace"])
+                self.assertEqual(stored["failure"], receipt["failure"])
+                self.assertEqual(len(stored["validation_history"]), 1)
+                self.assertEqual(stored["validation_history"][0]["new_paid_requests"], 0)
+                self.assertEqual(stored["validation_history"][0]["result"]["citation_kind"], "SEARCH_SOURCE_REFERENCE")
+                self.assertEqual(workflow.pilot(db)["max_items"], 1)
+                self.no_editor_writes(db)
+
     def setUp(self):
         if MODE not in {"ci", "local"} or not TARGET:
             raise RuntimeError("Use guarded module entry point; no arbitrary database")

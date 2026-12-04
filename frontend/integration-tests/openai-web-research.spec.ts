@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
 test.skip(process.env.KIKI_ENRICHMENT_SCENARIO !== "offline-evidence-ai", "Sólo transporte OpenAI sintético y PostgreSQL descartable");
 test.setTimeout(180000);
-test("OpenAI citado: investigar, revisar, aprobar y recuperar sin originales falsos", async ({ page, context }, info) => {
-  const id = info.project.name === "desktop" ? "9104007" : "9104008";
+for (const mode of ["native", "source-reference"] as const) {
+test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales falsos`, async ({ page, context }, info) => {
+  const id = mode === "native" ? (info.project.name === "desktop" ? "9104007" : "9104008") : (info.project.name === "desktop" ? "9104009" : "9104010");
   await context.route("**/*", route => {
     if (new URL(route.request().url()).origin !== "https://127.0.0.1:8443") throw new Error("Proveedor real prohibido en integración");
     return route.continue();
@@ -14,10 +15,10 @@ test("OpenAI citado: investigar, revisar, aprobar y recuperar sin originales fal
   const paused = { id: oldId, revision: 1, items: [{ ecomm_id: "9104999", state: "PENDING" }], commercial_flow: { simple: true, paused: true }, research_provider: "TAVILY" };
   await page.route("**/api/ecomm-app/workspace/commercial-flow", async route => {
     if (route.request().method() !== "GET") return route.continue();
-    await route.fulfill({ json: { items: [paused] } });
+    await route.fulfill({ headers: { "X-Kiki-UI-Contract": "kiki-same-origin-v2-1", "X-Kiki-Environment": "local-synthetic" }, json: { items: [paused] } });
   });
   await page.route(`**/api/ecomm-app/workspace/commercial-flow/${oldId}/cards`, route =>
-    route.fulfill({ json: { items: [], job: paused, source_access_policies: [] } }));
+    route.fulfill({ headers: { "X-Kiki-UI-Contract": "kiki-same-origin-v2-1", "X-Kiki-Environment": "local-synthetic" }, json: { items: [], job: paused, source_access_policies: [] } }));
   await page.goto("/v2/");
   await page.getByLabel("Usuario", { exact: true }).fill("operador-prueba");
   await page.getByLabel("Contraseña", { exact: true }).fill("solo-datos-sinteticos");
@@ -40,15 +41,21 @@ test("OpenAI citado: investigar, revisar, aprobar y recuperar sin originales fal
   const card = flow.getByTestId(`simple-card-${id}`);
   await expect(card.getByRole("button", { name: "Aprobar ficha", exact: true })).toBeEnabled({ timeout: 120000 });
   const research = card.getByTestId("openai-web-research");
-  await research.locator("summary").click();
+  await research.locator(":scope > summary").click();
   await expect(research).toContainText("PRUEBA SINTÉTICA");
   await expect(research).toContainText("ingredients");
+  if (mode === "source-reference") {
+    await expect(research).toContainText("sin anotación nativa");
+    await expect(research).toContainText("La coincidencia de URL no prueba");
+    await research.getByText("Referencias contrastadas por campo", { exact: true }).click();
+    await expect(research).toContainText("utm_source=openai");
+  }
   await expect(research).toContainText("2000 tokens de entrada");
   await expect(research.getByRole("link")).toHaveCount(1);
   const description = card.getByRole("textbox", { name: `Descripción ${id}`, exact: true });
   await expect(description).toHaveValue(/Semillas de ensayo/);
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", await page.evaluate(() => document.body.clientWidth));
-  await card.screenshot({ path: `artifacts/openai-research-${info.project.name}.png` });
+  await card.screenshot({ path: mode === "native" ? `artifacts/openai-research-${info.project.name}.png` : `artifacts/openai-citation-fix-${info.project.name}.png` });
   await card.getByRole("button", { name: "Aprobar ficha", exact: true }).click();
   await expect(card).toContainText(/Aprobada y guardada|Revisada · se conservaron los valores/);
   const saved = await (await page.request.get(`/api/ecomm-app/workspace/${id}`, { headers: { "X-Kiki-UI": "v2" } })).json();
@@ -65,3 +72,5 @@ test("OpenAI citado: investigar, revisar, aprobar y recuperar sin originales fal
   expect(reopened.version).toBe(saved.version);
   expect(reopened.fields.description).toBe(saved.fields.description);
 });
+
+}

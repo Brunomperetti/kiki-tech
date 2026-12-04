@@ -4,7 +4,7 @@ import json
 import re
 from datetime import datetime, timezone
 from decimal import Decimal
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
 
@@ -15,6 +15,37 @@ from .storage import digest
 PROVIDER = "OPENAI_WEB_SEARCH"
 ORDINARY = frozenset({"title", "short_title", "short_description", "description", "brand", "manufacturer", "presentation", "characteristics", "details", "category", "subcategory", "seo_title", "seo_description", "seo_keywords"})
 CRITICAL = re.compile(r"sin\s+(?:gluten|tacc|az[uú]car)|cel[ií]ac|certifica|al[eé]rgen|ingredientes?\s*:|contraindic|dosis|cur[ae]|previen|tratamiento|medicinal|beneficio\s+(?:sanitario|salud)|(?:reduce|mejora|fortalece)\s+(?:el|la|los|las)|\b(?:kcal|prote[ií]nas|carbohidratos|sodio)\b", re.I)
+
+
+# Explicit tracking allowlist. Never strip ref/source/id/sku/variant or unknown
+# utm_* names, since they may identify a product or presentation.
+TRACKING_PARAMETERS = frozenset({"utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id", "utm_source_platform", "utm_creative_format", "utm_marketing_tactic"})
+CITATION_POLICY = "search-source-references-v2"
+CRITICAL = re.compile(CRITICAL.pattern + r"|composici[oó]n|ingredientes?|f[oó]rmula|formulado con|elaborado con|contiene|a base de|puede contener|trazas de|gluten.?free|libre de (?:gluten|tacc)|org[aá]nic|vegan[oa]|kosher|halal|diab[eé]tic|antiinflam|alivia|contribuye|ayuda a|articulaciones|colesterol|inmunitari|salud (?:cardiovascular|digestiva|articular)|(?:tomar|consumir|ingerir)\s+\d|\b(?:calor[ií]as|grasas|fibra|vitaminas?|minerales?|nutricional)\b", re.I)
+
+
+def normalized_reference(url):
+    if not public_url(url):
+        return None
+    try:
+        parsed = urlsplit(url)
+        pairs = parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=100)
+        # Stable sort preserves repeated-parameter order and all their values.
+        pairs = sorted((p for p in pairs if p[0].casefold() not in TRACKING_PARAMETERS), key=lambda p: p[0])
+        return urlunsplit(("https", parsed.hostname.lower(), parsed.path or "/", urlencode(pairs), parsed.fragment))
+    except ValueError:
+        return None
+
+
+def field_identity_issue(identity, key, value):
+    from document_reader.product_measures import relation
+    from document_reader.product_identity import tokens
+    expected = str(identity.get("product_name") or "") + " " + str(identity.get("variant_description") or "")
+    if relation(expected, value) == "CONFLICT":
+        return "Presentación o cantidad incompatible con la variante"
+    if key == "brand" and identity.get("brand") and tokens(value) != tokens(identity["brand"]):
+        return "Marca incompatible con la captura Ecomm-App"
+    return None
 
 class WebResearchError(ValueError):
     def __init__(self, code, message):
@@ -59,7 +90,11 @@ def prompt(identity):
         "Devolvé solamente JSON {identity:{name,brand,gtin,presentation},fields:{campo:{text,citations:[URL]}},"
         "contradictions:[{field,reason}],missing:[campo]}. Usá nombres de campos "
         + ', '.join(sorted(ORDINARY)) + ". Podés informar ingredientes aparte, pero requieren evidencia reforzada. "
-        "Incluí las citas nativas de web_search para cada campo y sus URLs exactas en citations. "
+        "Usá citas nativas cuando estén disponibles y siempre referencias explícitas por campo en citations, "
+        "tomadas únicamente de URLs registradas por web_search. Conservá todos los parámetros de producto/variante. "
+        "No cites sólo una portada para respaldar especificaciones. Contrastá al menos dos fuentes cuando sea posible; "
+        "si sólo hay una, indicá la limitación. Describí el producto exacto, su presentación y los detalles comerciales "
+        "encontrados, en lugar de repetir el título o producir relleno genérico. Identificá diferencias entre fuentes. "
         "No inventes URLs ni fuentes oficiales, características, ingredientes, medidas o certificaciones. "
         "Si no hay respaldo devolvé null y explicá el faltante. No afirmes sin gluten, beneficios sanitarios, "
         "dosis, nutrición o contraindicaciones sin evidencia específica: dejalos pendientes. "
@@ -133,7 +168,11 @@ def _object_value_spans(text, offset):
 
 
 def validate_response(raw, identity, *, expected_model, max_tool_calls):
-    """Require native completed tools AND native annotations, not model URL lists."""
+    """Native citations, or explicit field URLs matched to completed search traces.
+
+    Matching a URL establishes provenance only, not truth or official status.
+    If native annotations exist, their original per-field scoping remains mandatory.
+    """
     if not isinstance(raw, dict) or raw.get("status") != "completed" or not isinstance(raw.get("id"), str) or not raw["id"].startswith("resp_"):
         raise WebResearchError("OPENAI_INCOMPLETE", "OpenAI no completó la respuesta; se conserva el intento para diagnóstico")
     output = raw.get("output")
@@ -158,9 +197,14 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
         raise WebResearchError("OPENAI_INVALID_OUTPUT", "Se requiere una respuesta comercial única y acotada")
     text = messages[0]["text"]
     annotations = [a for a in messages[0].get("annotations", [])[:100] if a.get("type") == "url_citation" and public_url(a.get("url")) and type(a.get("start_index")) is int and type(a.get("end_index")) is int and 0 <= a["start_index"] < a["end_index"] <= len(text)]
-    cited = {a["url"] for a in annotations} & sources
-    if not cited:
-        raise WebResearchError("OPENAI_NO_NATIVE_CITATIONS", "Faltan citas nativas y fuentes efectivamente consultadas; no se aceptan URLs inventadas por el modelo")
+    source_index = {}
+    for url in sorted(sources):
+        canonical = normalized_reference(url)
+        if canonical:
+            source_index.setdefault(canonical, []).append(url)
+    if not source_index:
+        raise WebResearchError("OPENAI_NO_SEARCH_SOURCES", "Faltan fuentes registradas por la búsqueda completada; no se aceptan URLs escritas sólo por el modelo")
+    native_mode = bool(annotations)
     try:
         offset = text.index('{')
         data, end = json.JSONDecoder(object_pairs_hook=_unique).raw_decode(text, offset)
@@ -174,12 +218,17 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
     if not isinstance(found, dict):
         raise WebResearchError("OPENAI_IDENTITY_MISSING", "Falta el contraste de identidad del producto investigado")
     matching = compare(identity, {"title": str(found.get("name") or "") + " " + str(found.get("presentation") or ""), "brand": found.get("brand"), "primary_gtin": found.get("gtin")})
-    if matching["identity_blockers"] or matching["score"] < 20:
+    from document_reader.product_identity import tokens
+    generic = {"suplemento", "dietario", "producto", "presentacion", "gramos", "capsulas", "litros"}
+    distinguishing = {t for t in tokens(identity.get("product_name") or "") if len(t) >= 3 and not re.fullmatch(r"[0-9]+(?:g|grs|kg|ml|l|mg)?", t)} - generic
+    nominal_support = distinguishing & tokens(str(found.get("name") or "") + " " + str(found.get("brand") or ""))
+    matching["model_ean_is_independent_verification"] = False
+    if matching["identity_blockers"] or matching["score"] < 20 or not nominal_support:
         raise WebResearchError("OPENAI_IDENTITY_CONFLICT", "La identidad investigada no corresponde inequívocamente a la variante; no se proponen cambios")
     contradictions = data.get("contradictions") or []
     if not isinstance(contradictions, list) or len(contradictions) > 20 or any(not isinstance(c, dict) or not isinstance(c.get("field"), str) or not isinstance(c.get("reason"), str) or len(c["reason"]) > 1000 for c in contradictions):
         raise WebResearchError("OPENAI_INVALID_FIELDS", "Contradicciones sin estructura verificable")
-    conflicted = {c["field"] for c in contradictions}
+    conflicted = {c["field"].casefold() for c in contradictions}
     if conflicted & {"identity", "gtin", "barcode", "ean", "quantity", "pack"}:
         raise WebResearchError("OPENAI_IDENTITY_CONFLICT", "Fuentes contradictorias sobre identidad o cantidad; vinculación bloqueada")
     accepted, held = {}, []
@@ -191,19 +240,27 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
             reason = "Campo crítico, contradictorio o no permitido: requiere evidencia reforzada"
         elif not isinstance(value, dict) or not isinstance(value.get("text"), str) or not value["text"].strip() or len(value["text"]) > TEXT_LIMITS.get("details" if key == "characteristics" else key, 0):
             reason = "Texto inválido o fuera del límite editorial"
+        elif field_identity_issue(identity, key, value["text"]):
+            reason = field_identity_issue(identity, key, value["text"])
         elif CRITICAL.search(value["text"]):
             reason = "Afirmación crítica: requiere evidencia específica y revisión reforzada"
         else:
             urls = value.get("citations")
-            if not isinstance(urls, list) or not 1 <= len(urls) <= 8 or any(not isinstance(u, str) or u not in cited for u in urls):
-                reason = "Sin citas nativas contrastables para este campo"
+            matches = []
+            if not isinstance(urls, list) or not 1 <= len(urls) <= 8 or any(not isinstance(u, str) or normalized_reference(u) not in source_index for u in urls):
+                reason = "Referencia no registrada por web_search o URL de otro producto; el dominio por sí solo no basta"
             else:
-                # Native annotations must occur in this field's JSON value,
-                # not an unrelated field that happens to mention the same URL.
                 field_start, field_end = field_spans[key]
-                scoped = {a["url"] for a in annotations if field_start <= a["start_index"] and a["end_index"] <= field_end}
-                if not set(urls) <= scoped:
+                scoped = {normalized_reference(a["url"]) for a in annotations if field_start <= a["start_index"] and a["end_index"] <= field_end}
+                reference_conflict = any(compare(identity, {"title": str(found.get("name") or "") + " " + str(found.get("presentation") or ""), "url": u})["identity_blockers"] for u in urls)
+                if reference_conflict:
+                    reason = "La referencia apunta a otra identidad, presentación o cantidad"
+                elif native_mode and not {normalized_reference(u) for u in urls} <= scoped:
                     reason = "La anotación nativa no corresponde a este campo"
+                else:
+                    for url in dict.fromkeys(urls):
+                        canonical = normalized_reference(url)
+                        matches.append({"url": url, "provider_urls": source_index[canonical], "normalized_url": canonical, "kind": "NATIVE_URL_CITATION" if native_mode else "SEARCH_SOURCE_REFERENCE", "claim_verified": False})
         if reason:
             held.append({"field": str(key)[:80], "reason": reason})
             continue
@@ -214,13 +271,14 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
         prior = accepted.get(destination)
         urls = list(value["citations"])
         if prior:
+            matches = [*prior.get("reference_matches", []), *matches]
             value_text = prior["value"] + "\n" + value_text
             urls = [*prior["citations"], *urls]
         if len(value_text) > TEXT_LIMITS[destination]:
             held.append({"field": key, "reason": "Texto combinado fuera del límite editorial"})
             continue
-        accepted[destination] = {"value": value_text, "citations": list(dict.fromkeys(urls)), "evidence_ids": ["web:" + raw["id"] + ":" + destination], "clauses": value_text.split(" · ") if destination in {"title", "short_title", "seo_title"} else value_text.splitlines()}
-    return {"provenance": "OPENAI_WEB_RESEARCH", "response_id": raw["id"][:150], "model": str(raw.get("model") or expected_model)[:150], "requested_model": expected_model,
+        accepted[destination] = {"value": value_text, "citations": list(dict.fromkeys(urls)), "evidence_ids": ["web:" + raw["id"] + ":" + destination], "clauses": value_text.split(" · ") if destination in {"title", "short_title", "seo_title"} else value_text.splitlines(), "citation_kind": "NATIVE_URL_CITATION" if native_mode else "SEARCH_SOURCE_REFERENCE", "reference_matches": matches}
+    return {"provenance": "OPENAI_WEB_RESEARCH", "citation_policy": CITATION_POLICY, "citation_kind": "NATIVE_URL_CITATION" if native_mode else "SEARCH_SOURCE_REFERENCE", "response_id": raw["id"][:150], "model": str(raw.get("model") or expected_model)[:150], "requested_model": expected_model,
             "researched_at": datetime.now(timezone.utc).isoformat(), "provider_created_at": raw.get("created_at") if type(raw.get("created_at")) in (int, float) else None, "identity": found, "identity_validation": matching,
             "sources_consulted": sorted(sources), "native_annotations": annotations, "generated_content": text,
             "fields": accepted, "held_fields": held, "contradictions": contradictions,

@@ -1,0 +1,51 @@
+{
+  "kind": "STRUCTURAL_RECONSTRUCTION_NOT_PRODUCTION_EXPORT",
+  "fixture_sha256": "df27b984f63eb3cc06e14d2d0b69be5698150e488656479353bdda607a245ab0",
+  "reported_incident_response_id": "resp_031de0852c851c88016b11fd8e926887d0b5acd9c1e934a142",
+  "original_response_available_locally": false,
+  "before": {
+    "base": "960c0de",
+    "error": "OPENAI_NO_NATIVE_CITATIONS"
+  },
+  "after": {
+    "citation_kind": "SEARCH_SOURCE_REFERENCE",
+    "source_urls": 12,
+    "declared_fields": 13,
+    "candidate_fields": [
+      "title",
+      "short_title",
+      "short_description",
+      "description",
+      "brand",
+      "presentation",
+      "details",
+      "category",
+      "subcategory",
+      "seo_title",
+      "seo_keywords"
+    ],
+    "held_fields": [
+      {
+        "field": "seo_description",
+        "reason": "Afirmación crítica: requiere evidencia específica y revisión reforzada"
+      },
+      {
+        "field": "ingredients",
+        "reason": "Campo crítico, contradictorio o no permitido: requiere evidencia reforzada"
+      }
+    ],
+    "usage_reported_in_incident_fixture": {
+      "input_tokens": 9316,
+      "output_tokens": 987,
+      "total_tokens": 10303,
+      "cached_input_tokens": null,
+      "web_tool_calls": 1,
+      "search_calls": 1
+    },
+    "original_archived": false,
+    "facts_verified": false,
+    "automatic_approvals": 0
+  },
+  "new_paid_requests": 0,
+  "network_enabled_during_reproduction": false
+}
