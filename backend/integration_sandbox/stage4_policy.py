@@ -12,7 +12,7 @@ ROOT = "/api/ecomm-app/workspace/"
 def route_allowed(method, path):
     if method == "GET" and path == ROOT + "commercial-flow/research-options":
         return True
-    if method in {"GET", "POST"} and re.fullmatch(ROOT + r"commercial-flow(?:/[a-f0-9-]{36}(?:/(?:cards(?:/approve)?|documents/[0-9]{1,12}|copy|source-access(?:/batch)?|source-inventory|research-pilot-stage|resources/[0-9]{1,12}(?:/(?:add|rights|preview))?|review|source-review|facts-review|media-review|control/(?:pause|resume|step|recover|proposals|dispatch)|sends/(?:preview|confirm)|(?:link|channel-read|categories)/[0-9]{1,12}))?)?", path):
+    if method in {"GET", "POST"} and re.fullmatch(ROOT + r"commercial-flow(?:/[a-f0-9-]{36}(?:/(?:cards(?:/approve)?|documents/[0-9]{1,12}|copy|source-access(?:/batch)?|source-inventory|research-pilot-stage|research-revalidate/[0-9]{1,12}|resources/[0-9]{1,12}(?:/(?:add|rights|preview))?|review|source-review|facts-review|media-review|control/(?:pause|resume|step|recover|proposals|dispatch)|sends/(?:preview|confirm)|(?:link|channel-read|categories)/[0-9]{1,12}))?)?", path):
         return True
     if method == "POST" and path == ROOT + "channels/tn/submissions/options/refresh":
         return True

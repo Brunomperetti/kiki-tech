@@ -986,7 +986,7 @@ export function CommercialThreeStep({
                   información disponible.
                 </p>
               )}
-              {row.web_research && <CommercialWebResearch data={row.web_research} />}
+              {row.web_research && <CommercialWebResearch data={row.web_research} disabled={busy || disabled || dirty.current} reprocess={() => void run(async () => { if (!job || !window.confirm("¿Revalidar la respuesta almacenada sin consultar OpenAI? No aprueba campos ni renueva la fecha de investigación.")) return; await api(`${root}/${job.id}/research-revalidate/${row.ecomm_id}`, { expected_revision: job.revision, confirm: true }); await loadCards(job); })} />}
               {!!row.research_warnings?.length && (
                 <p role="status">
                   Investigación parcial:{" "}

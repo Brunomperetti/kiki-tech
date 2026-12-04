@@ -1,0 +1,88 @@
+{
+  "provenance": "STRUCTURAL_RECONSTRUCTION_NOT_A_PRODUCTION_EXPORT",
+  "limits": "Identity, response ID, counts and metering supplied by client. Commercial texts and 11 example.org URLs are synthetic; original provider bytes were not supplied. Never seed production or claim these texts were returned by OpenAI.",
+  "ecomm_id": "9445383",
+  "sku": "1505",
+  "job_id": "e986cfd9-ac6a-49d6-805f-9de615f079c5",
+  "source": "OAIWEB:894b4355ef0e4bb7983848",
+  "response": {
+    "id": "resp_031de0852c851c88016b11fd8e926887d0b5acd9c1e934a142",
+    "status": "completed",
+    "model": "gpt-4.1-mini",
+    "usage": {
+      "input_tokens": 9316,
+      "output_tokens": 987,
+      "total_tokens": 10303
+    },
+    "output": [
+      {
+        "type": "web_search_call",
+        "status": "completed",
+        "action": {
+          "type": "search",
+          "sources": [
+            {
+              "type": "url",
+              "url": "https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html?utm_source=openai"
+            },
+            {
+              "type": "url",
+              "url": "https://source-1.example.org/ultraflex-300g?utm_source=openai"
+            },
+            {
+              "type": "url",
+              "url": "https://source-2.example.org/ultraflex-300g?utm_source=openai"
+            },
+            {
+              "type": "url",
+              "url": "https://source-3.example.org/ultraflex-300g?utm_source=openai"
+            },
+            {
+              "type": "url",
+              "url": "https://source-4.example.org/ultraflex-300g?utm_source=openai"
+            },
+            {
+              "type": "url",
+              "url": "https://source-5.example.org/ultraflex-300g?utm_source=openai"
+            },
+            {
+              "type": "url",
+              "url": "https://source-6.example.org/ultraflex-300g?utm_source=openai"
+            },
+            {
+              "type": "url",
+              "url": "https://source-7.example.org/ultraflex-300g?utm_source=openai"
+            },
+            {
+              "type": "url",
+              "url": "https://source-8.example.org/ultraflex-300g?utm_source=openai"
+            },
+            {
+              "type": "url",
+              "url": "https://source-9.example.org/ultraflex-300g?utm_source=openai"
+            },
+            {
+              "type": "url",
+              "url": "https://source-10.example.org/ultraflex-300g?utm_source=openai"
+            },
+            {
+              "type": "url",
+              "url": "https://source-11.example.org/ultraflex-300g?utm_source=openai"
+            }
+          ]
+        }
+      },
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```json\n{\n  \"identity\": {\n    \"name\": \"SUPLEMENTO DIETARIO X 300 GRS ULTRAFLEX\",\n    \"brand\": \"Ultraflex\",\n    \"gtin\": \"7795371459443\",\n    \"presentation\": \"300 g\"\n  },\n  \"fields\": {\n    \"title\": {\n      \"text\": \"Suplemento dietario Ultraflex 300 g\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    },\n    \"short_title\": {\n      \"text\": \"Ultraflex 300 g\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    },\n    \"short_description\": {\n      \"text\": \"Suplemento dietario Ultraflex en presentación de 300 g.\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    },\n    \"description\": {\n      \"text\": \"Ultraflex es el suplemento dietario identificado para esta prueba en presentación de 300 g.\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    },\n    \"brand\": {\n      \"text\": \"Ultraflex\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    },\n    \"presentation\": {\n      \"text\": \"300 g\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    },\n    \"details\": {\n      \"text\": \"Presentación declarada: 300 g.\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    },\n    \"category\": {\n      \"text\": \"Clasificación de ensayo\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    },\n    \"subcategory\": {\n      \"text\": \"Subcategoría de ensayo\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    },\n    \"seo_title\": {\n      \"text\": \"Ultraflex 300 g · suplemento dietario\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    },\n    \"seo_description\": {\n      \"text\": \"AFIRMACIÓN CRÍTICA DE PRUEBA: mejora la salud y las articulaciones.\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    },\n    \"seo_keywords\": {\n      \"text\": \"Ultraflex, 300 g, suplemento dietario\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    },\n    \"ingredients\": {\n      \"text\": \"COMPOSICIÓN DE PRUEBA NO VERIFICADA: no aprobar.\",\n      \"citations\": [\n        \"https://www.centraloeste.com.ar/7795371459443-ultraflex-colageno-x-300-hidrolizado.html\"\n      ]\n    }\n  },\n  \"contradictions\": [],\n  \"missing\": [\n    \"fabricante verificado\",\n    \"nutrición\",\n    \"alérgenos\",\n    \"certificaciones\"\n  ]\n}\n```",
+            "annotations": []
+          }
+        ]
+      }
+    ]
+  }
+}

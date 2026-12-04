@@ -63,8 +63,11 @@ def cached(db, key, hours):
     records = db.scalars(select(CatalogSnapshot).where(CatalogSnapshot.source.startswith("OAIWEB:"), CatalogSnapshot.updated_at >= now() - timedelta(hours=hours)).order_by(CatalogSnapshot.updated_at.desc()).limit(1000))
     for record in records:
         attempt = record.payload[0]
-        if attempt.get("cache_key") == key and attempt.get("state") == "COMPLETED" and attempt.get("result", {}).get("fields"):
-            return record.source, deepcopy(attempt["result"])
+        result = attempt.get("result") if attempt.get("state") == "COMPLETED" else next((r.get("result") for r in reversed(attempt.get("validation_history", [])) if r.get("policy") == web.CITATION_POLICY and r.get("state") == "COMPLETED"), None)
+        if attempt.get("cache_key") == key and result and result.get("fields"):
+            when = datetime.fromisoformat(result["researched_at"])
+            if when.tzinfo and timedelta(0) <= now() - when <= timedelta(hours=hours):
+                return record.source, deepcopy(result)
     return None
 
 
@@ -210,6 +213,7 @@ def proposals(row, source):
         diagnostic = row.get("automation", {}).get("openai_diagnostic")
         if diagnostic:
             info = deepcopy(diagnostic)
+            info["stored_response_reprocess_available"] = diagnostic.get("failure", {}).get("code") == "OPENAI_NO_NATIVE_CITATIONS" and bool(diagnostic.get("trace", {}).get("generated_content"))
             urls = [u for c in info.pop("trace", {}).get("tool_calls", []) for u in c["sources"]]
             info.update(fresh=False, cache_reused=False, original_archived=False, sources_consulted=list(dict.fromkeys(urls)), held_fields=[], contradictions=[], missing=[], provenance="OPENAI_WEB_RESEARCH_ATTEMPT")
             info["fingerprint"] = digest(info)
@@ -218,8 +222,18 @@ def proposals(row, source):
     when = datetime.fromisoformat(result["researched_at"])
     fresh = when.tzinfo is not None and timedelta(0) <= now() - when <= timedelta(hours=get_settings().kiki_openai_research_cache_hours)
     current = identity_pin(source) == row["expected_identity_v2"]
-    eligible = result["fields"] if fresh and current and row["state"] != "RUNNING" else {}
-    return deepcopy(eligible), {"response_id": result["response_id"], "model": result["model"], "researched_at": result["researched_at"], "provenance": result["provenance"], "identity": result["identity"], "identity_validation": result["identity_validation"], "usage": result["usage"], "cost": result["cost"], "sources_consulted": result["sources_consulted"], "held_fields": result["held_fields"], "contradictions": result["contradictions"], "missing": result["missing"], "original_archived": False, "fresh": fresh, "synthetic": result.get("synthetic", False), "cache_reused": row.get("automation", {}).get("openai_cache_reused", False), "fingerprint": digest(result)}
+    held = deepcopy(result["held_fields"])
+    safe = {}
+    for key, field in result["fields"].items():
+        reason = web.field_identity_issue(source, key, field["value"])
+        if web.CRITICAL.search(field["value"]):
+            reason = "Afirmación crítica del resultado guardado: requiere evidencia reforzada"
+        if reason:
+            held.append({"field": key, "reason": reason})
+        else:
+            safe[key] = field
+    eligible = safe if fresh and current and row["state"] != "RUNNING" else {}
+    return deepcopy(eligible), {"response_id": result["response_id"], "model": result["model"], "researched_at": result["researched_at"], "provenance": result["provenance"], "identity": result["identity"], "identity_validation": result["identity_validation"], "citation_kind": result.get("citation_kind", "NATIVE_URL_CITATION"), "stored_response_revalidated": result.get("stored_response_revalidated", False), "field_references": {k: {"value": f["value"], "kind": f.get("citation_kind", "NATIVE_URL_CITATION"), "references": f.get("reference_matches", [])} for k, f in safe.items()}, "usage": result["usage"], "cost": result["cost"], "sources_consulted": result["sources_consulted"], "held_fields": held, "contradictions": result["contradictions"], "missing": result["missing"], "original_archived": False, "fresh": fresh, "synthetic": result.get("synthetic", False), "cache_reused": row.get("automation", {}).get("openai_cache_reused", False), "fingerprint": digest(result)}
 
 
 def promote(flow, job_id, expected_version, target, reason):
@@ -259,3 +273,71 @@ def recover_row(db, row):
         _attach(row, record.source, body["result"])
     except ValueError:
         _blocked(row, "Investigación interrumpida o identidad modificada; consumo incierto, sin reintento automático", "OPENAI_RESULT_UNCERTAIN")
+
+
+def revalidate_stored(flow, job_id, eid, expected_revision):
+    """Explicit local replay of the known no-native-citations failure; no HTTP.
+
+    The original FAILED receipt, metering and trace remain untouched. Its old
+    rejection proves the response reached the completed-search validation gate;
+    a derived envelope is labelled as such, never presented as original bytes.
+    """
+    job = flow.service._job(job_id, locked=True)
+    if provider(job) != web.PROVIDER or job.state == "CANCELLED" or any(r["state"] == "RUNNING" for r in job.items):
+        raise ValueError("El lote no admite reprocesamiento local en este estado")
+    row = next((r for r in job.items if r["ecomm_id"] == eid), None)
+    if not row:
+        raise ValueError("La variante no pertenece al lote")
+    _same_identity(flow.db, row)
+    record = flow.db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == row["automation"].get("openai_attempt")).with_for_update().execution_options(populate_existing=True))
+    receipt = deepcopy(record.payload[0]) if record else {}
+    if receipt.get("job_id") != job_id or receipt.get("ecomm_id") != eid or receipt.get("identity") != row["expected_identity_v2"]:
+        raise ValueError("El comprobante no pertenece a esta identidad y lote exactos")
+    if (receipt.get("failure") or {}).get("code") != "OPENAI_NO_NATIVE_CITATIONS":
+        raise ValueError("Sólo se revalida el rechazo conocido por ausencia de citas nativas; no resultados inciertos")
+    trace = receipt.get("provider_trace") or {}
+    texts = trace.get("generated_content")
+    if not isinstance(texts, list) or len(texts) != 1 or not isinstance(texts[0], str) or len(texts[0]) > 65000 or not receipt.get("provider_response_id", "").startswith("resp_"):
+        raise ValueError("No se conservó una respuesta suficiente para revalidarla sin consultar al proveedor")
+    input_digest = digest({"trace": trace, "identity": receipt["identity"], "response_id": receipt["provider_response_id"], "model": receipt["model"], "finished_at": receipt["finished_at"], "usage": receipt.get("usage_reported")})
+    key = digest([web.CITATION_POLICY, input_digest])
+    if row["automation"].get("openai_revalidation_key") == key:
+        flow.db.rollback()
+        return flow.detail(job_id)
+    if job.revision != expected_revision:
+        raise ValueError("El lote cambió; actualizá la ficha antes de revalidar")
+    if len(receipt.get("validation_history", [])) >= 8:
+        raise ValueError("Se alcanzó el límite de revalidaciones auditadas del comprobante")
+    calls = []
+    for call in trace.get("tool_calls", []):
+        if not isinstance(call, dict) or call.get("action") not in {"search", "open_page", "find_in_page"}:
+            continue
+        urls = call.get("sources") or []
+        action = {"type": call["action"], "sources": [{"type": "url", "url": u} for u in urls]}
+        if call["action"] != "search" and len(urls) == 1:
+            action["url"] = urls[0]
+        calls.append({"type": "web_search_call", "status": call["status"], "action": action})
+    metered = receipt.get("usage_reported") or {}
+    raw = {"id": receipt["provider_response_id"], "status": "completed", "model": receipt["model"],
+           "usage": {**metered, "input_tokens_details": {"cached_tokens": metered.get("cached_input_tokens")}},
+           "output": [*calls, {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": texts[0], "annotations": trace.get("native_annotations", [])}]}]}
+    event = {"policy": web.CITATION_POLICY, "input_digest": input_digest, "key": key, "at": now().isoformat(), "by": str(flow.session.id), "network_requests": 0, "new_paid_requests": 0, "envelope_origin": "DERIVED_FROM_STORED_PROVIDER_TRACE"}
+    rows = deepcopy(job.items)
+    target = next(r for r in rows if r["ecomm_id"] == eid)
+    try:
+        result = web.validate_response(raw, row["expected_identity_v2"], expected_model=receipt["model"], max_tool_calls=receipt.get("reservation", {}).get("tool_calls_reserved", 4))
+        # Revalidation is not a new observation or a refresh of source freshness.
+        result.update(researched_at=receipt["finished_at"], cost=deepcopy(receipt.get("cost", {"usd": None, "kind": "UNKNOWN"})), synthetic=bool((row["automation"].get("openai_diagnostic") or {}).get("synthetic")), stored_response_revalidated=True)
+        event.update(state="COMPLETED", result=result)
+        _attach(target, record.source, result, reused=True)
+    except web.WebResearchError as error:
+        event.update(state="REJECTED", failure={"code": error.code, "message": str(error)})
+        diagnostic = deepcopy(target["automation"].get("openai_diagnostic", {}))
+        diagnostic.update(failure=event["failure"], stored_response_revalidated=True)
+        target["automation"]["openai_diagnostic"] = diagnostic
+        _blocked(target, str(error), error.code)
+    receipt["validation_history"] = [*receipt.get("validation_history", []), event]
+    record.payload = [receipt]
+    target["automation"]["openai_revalidation_key"] = key
+    flow.service.queue._update(job, rows, "OPENAI_STORED_RESPONSE_REVALIDATED_NO_NETWORK")
+    return flow.detail(job_id)

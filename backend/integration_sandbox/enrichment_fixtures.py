@@ -113,9 +113,15 @@ def install_web_research(config):
     from app.services.documental import openai_web_research as web
     guarded = config.model_copy(update={"kiki_openai_research_enabled": True})
     def offline(identity, settings):
-        if settings.kiki_ai_api_key != "SYNTHETIC-NOT-A-CREDENTIAL" or identity.get("ecomm_id") not in {"9104007", "9104008"}:
+        if settings.kiki_ai_api_key != "SYNTHETIC-NOT-A-CREDENTIAL" or identity.get("ecomm_id") not in {"9104007", "9104008", "9104009", "9104010"}:
             raise ValueError("Only two exact synthetic OpenAI variants are available offline")
-        return synthetic_web_response(identity)
+        result = synthetic_web_response(identity)
+        if identity["ecomm_id"] in {"9104009", "9104010"}:
+            result["output"][1]["content"][0]["annotations"] = []
+            text = result["output"][1]["content"][0]["text"]
+            result["output"][1]["content"][0]["text"] = "```json\n" + text + "\n```"
+            result["output"][0]["action"]["sources"][0]["url"] += "?utm_source=openai"
+        return result
     offline.synthetic = True
     web.call = offline
     workflow.get_settings = flow.get_settings = routes.get_settings = lambda: guarded

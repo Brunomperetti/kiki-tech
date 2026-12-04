@@ -345,7 +345,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         )
     for key, field in web_fields.items():
         for url in field["citations"]:
-            citations.append({"id": field["evidence_ids"][0], "field": key, "value": field["value"], "quote": "Contenido candidato generado con cita nativa; no es una transcripción de un original archivado", "location": "OPENAI_WEB_RESEARCH · " + web_info["response_id"], "url": url, "source_pending": True, "web_research": True})
+            citations.append({"id": field["evidence_ids"][0], "field": key, "value": field["value"], "quote": ("Contenido candidato con cita nativa" if field.get("citation_kind", "NATIVE_URL_CITATION") == "NATIVE_URL_CITATION" else "Referencia explícita contrastada con el registro web_search; no verifica la afirmación") + "; no es una transcripción de un original archivado", "citation_kind": field.get("citation_kind", "NATIVE_URL_CITATION"), "location": "OPENAI_WEB_RESEARCH · " + web_info["response_id"], "url": url, "source_pending": True, "web_research": True})
     if secondary:
         for ref in secondary["references"]:
             citations.append({
@@ -616,7 +616,7 @@ def approve(flow, ident, choices):
                 retained_with_same_support = merged.get(key) == web_candidate["value"] == before["current"].get(key)
                 if not changed_with_support and not retained_with_same_support:
                     continue
-                web_decisions[key] = {"value": merged[key], "citations": web_candidate["citations"], "response_id": before["web_research"]["response_id"], "provenance": "HUMAN_REVIEWED_OPENAI_WEB_CANDIDATE", "verified_documentary_fact": False, "values_retained": retained_with_same_support}
+                web_decisions[key] = {"value": merged[key], "citations": web_candidate["citations"], "response_id": before["web_research"]["response_id"], "provenance": "HUMAN_REVIEWED_OPENAI_WEB_CANDIDATE", "citation_kind": web_candidate.get("citation_kind", "NATIVE_URL_CITATION"), "reference_matches": web_candidate.get("reference_matches", []), "verified_documentary_fact": False, "values_retained": retained_with_same_support}
 
             if web_decisions:
                 references = deepcopy(merged.get("sources", []))
