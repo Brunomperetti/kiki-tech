@@ -2,10 +2,10 @@ export type WebResearch = {
   synthetic?: boolean; response_id: string; model: string; researched_at: string; fresh: boolean; cache_reused: boolean;
   usage: { input_tokens: number | null; output_tokens: number | null; search_calls: number; web_tool_calls: number };
   cost: { usd: string | null; kind: string; reason?: string };
-  editorial?: {state: string; reason?: string; receipt?: string; cache_reused?: boolean; usage?: {prompt_tokens?: number; completion_tokens?: number}; cost?: {usd: string | null}; held?: Array<{field: string; reason: string}>};
+  editorial?: {method?: string; state: string; reason?: string; receipt?: string; cache_reused?: boolean; usage?: {prompt_tokens?: number; completion_tokens?: number}; cost?: {usd: string | null}; held?: Array<{field: string; reason: string}>};
   failure?: { code: string; message: string };
-  field_references?: Record<string, { value: string; kind: string; fragments?: Array<{ text: string; citations: string[] }>; references: Array<{ url: string; provider_urls: string[] }> }>;
-  held_claims?: Array<{ field: string; text: string; code: string; required_evidence: string; reason: string; citations: string[] }>;
+  field_references?: Record<string, { value: string; kind: string; fragments?: Array<{ text: string; citations: string[]; status?: string }>; references: Array<{ url: string; provider_urls: string[] }> }>;
+  held_claims?: Array<{ field: string; text: string; code: string; required_evidence: string; reason: string; citations: string[]; status?: string }>;
   normalization_warnings?: string[]; excluded_sources?: string[];
   content_revalidated_from_stored?: boolean;
   citation_kind?: string; stored_response_reprocess_available?: boolean; stored_response_revalidated?: boolean;
@@ -14,12 +14,14 @@ export type WebResearch = {
   contradictions: { field: string; reason: string }[]; missing: string[];
 };
 export function CommercialWebResearch({ data, reprocess, disabled, originalDocuments = 0 }: { data: WebResearch; originalDocuments?: number; reprocess?: () => void; disabled?: boolean }) {
+  const notApplicable = (data.held_claims || []).filter(r => r.status === "DECLARED_NOT_APPLICABLE_UNVERIFIED");
+  const held = (data.held_claims || []).filter(r => r.status !== "DECLARED_NOT_APPLICABLE_UNVERIFIED");
   return <details className="commercial-citations commercial-web-research" data-testid="openai-web-research">
     <summary>Investigación web OpenAI · {data.sources_consulted.length} fuentes · {Object.keys(data.field_references || {}).length} campos comerciales · {data.failure ? "Intento sin propuesta válida" : data.fresh ? "Para revisar" : "Revisión vencida"}</summary>
-    {data.editorial && <section data-testid="automatic-editorial"><b>Redacción editorial · {data.editorial.state === "COMPLETED" ? "Lista para revisión humana" : data.editorial.state === "PENDING" || data.editorial.state === "RUNNING" ? "En preparación" : "Requiere revisión"}</b><p>{data.editorial.reason || "Candidatos redactados antes de aprobar; no son hechos verificados ni fichas aprobadas."}</p><p>Consumo de redacción separado: {data.editorial.usage?.prompt_tokens ?? "?"} tokens de entrada · {data.editorial.usage?.completion_tokens ?? "?"} de salida · {data.editorial.cache_reused ? "reutilizada sin nueva llamada" : "un intento como máximo"} · costo USD {data.editorial.cost?.usd ?? "no disponible"}.</p>{data.editorial.held?.map((h,i) => <p key={i}>{h.field}: {h.reason}</p>)}</section>}
+    {data.editorial && <section data-testid="automatic-editorial"><b>Redacción editorial · {data.editorial.state === "COMPLETED" ? "Lista para revisión humana" : data.editorial.state === "PENDING" || data.editorial.state === "RUNNING" ? "En preparación" : "Requiere revisión"}</b><p>{data.editorial.method === "DETERMINISTIC_NO_PROVIDER" ? "Composición determinista con respaldo existente · sin nuevas solicitudes a OpenAI." : data.editorial.reason || "Candidatos redactados antes de aprobar; no son hechos verificados ni fichas aprobadas."}</p><p>Consumo de redacción separado: {data.editorial.usage?.prompt_tokens ?? "?"} tokens de entrada · {data.editorial.usage?.completion_tokens ?? "?"} de salida · {data.editorial.cache_reused ? "reutilizada sin nueva llamada" : "un intento como máximo"} · costo USD {data.editorial.cost?.usd ?? "no disponible"}.</p>{data.editorial.held?.map((h,i) => <p key={i}>{h.field}: {h.reason}</p>)}</section>}
     {data.failure && <p role="alert">{data.failure.code}: {data.failure.message}. No hay reintento pago automático.</p>}
     {data.synthetic && <p role="status"><b>PRUEBA SINTÉTICA · sin búsqueda web real ni consumo.</b></p>}
-    <p data-testid="web-research-coverage"><b>{data.sources_consulted.length} fuentes web consultadas · {Object.keys(data.field_references || {}).length} campos comerciales recuperados · {new Set([...(data.held_fields || []), ...(data.held_claims || [])].map(r => r.field)).size} campos pendientes de validación</b></p>
+    <p data-testid="web-research-coverage"><b>{data.sources_consulted.length} fuentes web consultadas · {Object.keys(data.field_references || {}).length} campos comerciales recuperados · {new Set([...(data.held_fields || []), ...held].map(r => r.field)).size} campos pendientes de validación</b></p>
     <p>{originalDocuments} documentos originales archivados en esta ficha. Las fuentes web no se cuentan como originales.</p>
     {!!data.normalization_warnings?.length && <p>Formato recuperado: {data.normalization_warnings.join(" · ")}</p>}
     {!!data.excluded_sources?.length && <p>Fuentes excluidas del respaldo comercial (supermercados): {data.excluded_sources.join(" · ")}</p>}
@@ -35,7 +37,8 @@ export function CommercialWebResearch({ data, reprocess, disabled, originalDocum
     {data.field_references && <details><summary>Referencias contrastadas por campo</summary>{Object.entries(data.field_references).map(([field, r]) => <section key={field}><b>{field}</b> · {r.kind === "SEARCH_SOURCE_REFERENCE" ? "Referencia registrada por búsqueda; no cita nativa" : r.kind === "CATALOG_CONTEXT" ? "Contexto declarado por Ecomm-App" : "Cita nativa"}{!data.fresh && ` · Candidato sin vigencia: ${r.value}`}{r.fragments?.map((f, i) => <p key={i}>{f.text}<small> · {f.citations.join(" · ")}</small></p>)}{r.references.map(ref => <p key={ref.url}> {ref.url} → registro del proveedor: {ref.provider_urls.join(", ")}</p>)}</section>)}</details>}
     {data.sources_consulted.map(url => <p key={url}><a href={url} target="_blank" rel="noreferrer">{url}</a></p>)}
     {!!data.held_fields.length && <p>Pendientes por campo: {data.held_fields.map(r => `${r.field}: ${r.reason}${r.text ? ` · ${r.text}` : ""}`).join(" · ")}</p>}
-    {!!data.held_claims?.length && <details data-testid="held-web-claims"><summary>Afirmaciones técnicas o sanitarias · pendientes de evidencia reforzada</summary>{data.held_claims.map((r, i) => <section key={i}><b>{r.field} · {r.code}</b><blockquote>{r.text}</blockquote><p>{r.required_evidence}. {r.reason}. No se incorpora al texto comercial ni se aprueba con la ficha.</p><small>Referencias candidatas: {r.citations.join(" · ") || "Sin referencia contrastada"}</small></section>)}</details>}
+    {!!held.length && <details data-testid="held-web-claims"><summary>Afirmaciones técnicas o sanitarias · pendientes de evidencia reforzada</summary>{held.map((r, i) => <section key={i}><b>{r.field} · {r.code}</b><blockquote>{r.text}</blockquote><p>{r.required_evidence}. {r.reason}. No se incorpora al texto comercial ni se aprueba con la ficha.</p><small>Referencias candidatas: {r.citations.join(" · ") || "Sin referencia contrastada"}</small></section>)}</details>}
+    {!!notApplicable.length && <details data-testid="web-not-applicable"><summary>No aplicables declarados · requieren revisión humana</summary>{notApplicable.map((r, i) => <p key={i}>{r.field}: {r.text}. Declaración del modelo, no decisión aprobada.</p>)}</details>}
     {!!data.contradictions.length && <p role="status">Diferencias: {data.contradictions.map(r => `${r.field}: ${r.reason}`).join(" · ")}</p>}
     {!!data.missing.length && <p>Pendientes: {data.missing.join(", ")}</p>}
   </details>;

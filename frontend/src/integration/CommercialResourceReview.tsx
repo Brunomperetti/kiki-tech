@@ -9,6 +9,7 @@ type Asset = {
   document_id?: string;
   document_version?: number;
   preview_allowed?: boolean;
+  origin?: string;
   state?: string;
   blockers?: string[];
 };
@@ -104,6 +105,29 @@ export function CommercialResourceReview({
   async function load() {
     setData(await api(`${root}/resources/${id}`));
     setLoadedFingerprint(cardFingerprint);
+  }
+  async function arrange(url: string, action: "up" | "down" | "remove") {
+    if (!data) return;
+    const path = `/api/ecomm-app/workspace/${id}`;
+    const saved = await api(path);
+    if (saved.version !== data.workspace_version) throw new Error("Cambió la ficha; actualizá los recursos antes de ordenarlos");
+    const media = [...saved.fields.media] as Asset[];
+    const index = media.findIndex(m => m.url === url);
+    if (index < 0) throw new Error("El recurso ya no pertenece a esta ficha");
+    if (action === "remove") {
+      if (!window.confirm("¿Quitar el recurso de esta ficha? Se conserva su historial y no se elimina de Tiendanube.")) return;
+      media.splice(index, 1);
+    } else {
+      const indices = media.map((m, i) => m.kind === "IMAGE" ? i : -1).filter(i => i >= 0);
+      const position = indices.indexOf(index);
+      const other = indices[position + (action === "up" ? -1 : 1)];
+      if (other === undefined) return;
+      if ([media[index], media[other]].some(m => !data.entries.some(e => e.url === m.url && e.state === "APPROVED_CURRENT")))
+        throw new Error("El orden de envío requiere permisos vigentes para ambas imágenes");
+      [media[index], media[other]] = [media[other], media[index]];
+    }
+    await api(path, {fields: {...saved.fields, media}, status: "DRAFT", expected_version: saved.version});
+    await load(); await onChanged();
   }
   // A parent save or evidence change invalidates the displayed CAS versions.
   // Hide old controls until the current registry arrives; ignore late reads.
@@ -217,7 +241,7 @@ export function CommercialResourceReview({
               (e) => e.url === c.url && e.kind === c.kind,
             );
             return (
-              <section key={c.url} className="commercial-media">
+              <section key={c.url} className="commercial-media" data-media-url={c.url}>
                 <strong>{c.kind === "IMAGE" ? "Imagen" : "Video"}</strong>
                 <p style={{ overflowWrap: "anywhere" }}>{c.alt || c.url}</p>
                 <small>
@@ -268,7 +292,7 @@ export function CommercialResourceReview({
                     )}
                   </>
                 )}
-                {!saved && c.document_id && (
+                {!saved && (c.document_id || c.origin === "ECOMM_VARIANT_CAPTURE" || c.origin === "TN_VERIFIED_LINK_CAPTURE") && (
                   <button
                     disabled={busy || disabled}
                     onClick={() =>
@@ -277,8 +301,8 @@ export function CommercialResourceReview({
                           expected_version: data.workspace_version,
                           url: c.url,
                           kind: c.kind,
-                          document_id: c.document_id,
-                          document_version: c.document_version,
+                          document_id: c.document_id || null,
+                          document_version: c.document_version || null,
                           confirm: true,
                         });
                         await load();
@@ -319,6 +343,13 @@ export function CommercialResourceReview({
                 >
                   Vista previa autorizada
                 </button>
+                {saved && <span className="commercial-media-order">
+                  {c.kind === "IMAGE" && saved.state === "APPROVED_CURRENT" && <>
+                    <button disabled={busy || disabled} onClick={() => void run(() => arrange(c.url,"up"))}>Subir imagen</button>
+                    <button disabled={busy || disabled} onClick={() => void run(() => arrange(c.url,"down"))}>Bajar imagen</button>
+                  </>}
+                  <button disabled={busy || disabled} onClick={() => void run(() => arrange(c.url,"remove"))}>Quitar de ficha</button>
+                </span>}
                 {!saved?.preview_allowed && (
                   <small>
                     La URL pública no autoriza usar la imagen o el video.
