@@ -57,6 +57,15 @@ test("orden multimedia autorizado persiste sin aprobar ni escribir al proveedor"
     const reviewedDoc = registry.documents.find((d: {id: string}) => d.id === doc.id);
     await call(page, resource + "/rights", {ecomm_id: id, expected_dossier_version: registry.dossier_version, expected_workspace_version: registry.workspace_version, document_id: doc.id, document_version: reviewedDoc.version, media_url: url, media_kind: "IMAGE", source_url: doc.source_url, location: section.location, quote, reason: "Revisión SINTÉTICA del permiso comercial literal de ambos recursos.", decision: "APPROVED", licence_basis: "OWNER_AUTHORIZATION", valid_until: "2030-12-31T23:59:59Z", confirm: true});
   }
+  // Reproduce a provider keeping discovery order while workspace order changes.
+  // Only reorder candidates; entries, data, auth, persistence and API stay real.
+  await page.route(`**${resource}`, async route => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const body = await response.json();
+    body.candidates.sort((a: {url: string}, b: {url: string}) => a.url.localeCompare(b.url));
+    await route.fulfill({response, json: body});
+  });
   await page.reload();
   const panel = page.getByTestId(`resources-${id}`);
   await panel.locator("summary").first().click();
@@ -64,6 +73,14 @@ test("orden multimedia autorizado persiste sin aprobar ni escribir al proveedor"
   await expect(second.getByRole("button", {name: "Subir imagen", exact: true})).toBeEnabled();
   await second.getByRole("button", {name: "Subir imagen", exact: true}).click();
   await expect.poll(async () => (await call(page, base)).fields.media.map((m: {url: string}) => m.url)).toEqual([urls[1], urls[0]]);
+  const savedRows = panel.locator('.commercial-media[data-media-saved="true"]');
+  await expect.poll(async () => savedRows.evaluateAll(rows => rows.map(r => r.getAttribute("data-media-url")))).toEqual([urls[1], urls[0]]);
+  await expect(second.getByRole("button", {name: "Subir imagen", exact: true})).toBeDisabled();
+  await expect(second).toContainText("Imagen principal del borrador");
+  await second.getByRole("button", {name: "Bajar imagen", exact: true}).click();
+  await expect.poll(async () => savedRows.evaluateAll(rows => rows.map(r => r.getAttribute("data-media-url")))).toEqual([urls[0], urls[1]]);
+  await second.getByRole("button", {name: "Subir imagen", exact: true}).click();
+  await expect.poll(async () => savedRows.evaluateAll(rows => rows.map(r => r.getAttribute("data-media-url")))).toEqual([urls[1], urls[0]]);
   await page.reload();
   const current = await call(page, base);
   expect(current.fields.media[0].url).toBe(urls[1]);

@@ -66,6 +66,10 @@ def test_brand_case_and_critical_clauses_are_not_changed_or_reintroduced():
         ("Turrón de Alicante El Antiguo 150 g", "dulces"),
         ("Harina para chocolate 1 kg", "harinas"),
         ("Shampoo sólido 80 g", "capilar"),
+        ("Jabón líquido para manos 500 ml", "higiene"),
+        ("Jabón corporal 100 g", "higiene"),
+        ("Jabón líquido para manos · Marca Capilar 500 ml", "higiene"),
+        ("Jabón para cabello 80 g", "capilar"),
         ("Pack x2 de fideos 250 g", "pastas"),
         ("Crema facial 200 ml", "cosmetica"),
     ],
@@ -79,6 +83,7 @@ def test_nature_and_real_hierarchy_outweigh_formats_or_secondary_uses(name, expe
         {"id": "pastas", "name": "Pastas", "parent": "food"},
         {"id": "capilar", "name": "Cuidado Capilar", "parent": "beauty"},
         {"id": "cosmetica", "name": "Cosmética", "parent": "beauty"},
+        {"id": "higiene", "name": "Higiene", "parent": "beauty"},
     ]
     chosen = suggest_categories(name, cats)
     assert (

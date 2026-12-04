@@ -26,8 +26,11 @@ def suggest_categories(name, categories):
     # Commercial families are semantic evidence, not manufacturer assertions.
     families = [({"turron", "caramelo", "bombon", "chocolate", "dulce", "golosina"}, ("dulce", "chocolate", "golosina")),
                 ({"fideo", "spaghetti", "tallarin", "pasta"}, ("pasta", "fideo")),
-                ({"shampoo", "champu", "acondicionador", "jabon"}, ("capilar", "higiene", "cosmetica"))]
+                ({"shampoo", "champu", "acondicionador"}, ("capilar", "higiene", "cosmetica")),
+                ({"jabon"}, ("higiene",))]
     family_priority = {label: len(labels) - index for types, labels in families if direct & types for index, label in enumerate(labels)}
+    if "jabon" in direct and re.search(r"\bjab[oó]n(?:\s+(?:s[oó]lido|l[ií]quido))?\s+(?:capilar|para\s+(?:el\s+)?(?:cabello|pelo))\b", str(name or ""), re.I):
+        family_priority.update(capilar=3, higiene=1)
     semantic = set(family_priority)
     if "crema" in direct and direct & {"facial", "corporal", "piel", "mano", "hidratante"}:
         semantic.update({"cosmetica", "higiene"})

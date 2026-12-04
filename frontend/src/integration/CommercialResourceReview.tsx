@@ -223,27 +223,26 @@ export function CommercialResourceReview({
         )}
       {data && loadedFingerprint === cardFingerprint && (
         <>
-          {!data.candidates.length && (
+          {!data.candidates.length && !data.entries.length && (
             <p>
               No hay recursos del producto exacto en los documentos disponibles.
             </p>
           )}
           {[
-            ...data.candidates,
-            ...data.entries.filter(
-              (e) =>
-                !data.candidates.some(
-                  (c) => c.url === e.url && c.kind === e.kind,
-                ),
-            ),
+            // Workspace order is authoritative; discovery order may be cached.
+            ...data.entries.map(e => ({...data.candidates.find(c => c.url === e.url && c.kind === e.kind), ...e})),
+            ...data.candidates.filter(c => !data.entries.some(e => e.url === c.url && e.kind === c.kind)),
           ].map((c) => {
             const saved = data.entries.find(
               (e) => e.url === c.url && e.kind === c.kind,
             );
+            const savedImages = data.entries.filter(e => e.kind === "IMAGE");
+            const imageIndex = savedImages.findIndex(e => e.url === c.url);
             return (
-              <section key={c.url} className="commercial-media" data-media-url={c.url}>
+              <section key={`${c.kind}:${c.url}`} className="commercial-media" data-media-url={c.url} data-media-saved={!!saved}>
                 <strong>{c.kind === "IMAGE" ? "Imagen" : "Video"}</strong>
                 <p style={{ overflowWrap: "anywhere" }}>{c.alt || c.url}</p>
+                <small>{saved ? c.kind === "IMAGE" ? `Posición ${imageIndex + 1}${imageIndex === 0 ? " · Imagen principal del borrador" : ""}` : "Video guardado en ficha" : "Candidato aún no incorporado"}</small>
                 <small>
                   {c.source_url} ·{" "}
                   {(saved?.state && states[saved.state]) ||
@@ -345,8 +344,8 @@ export function CommercialResourceReview({
                 </button>
                 {saved && <span className="commercial-media-order">
                   {c.kind === "IMAGE" && saved.state === "APPROVED_CURRENT" && <>
-                    <button disabled={busy || disabled} onClick={() => void run(() => arrange(c.url,"up"))}>Subir imagen</button>
-                    <button disabled={busy || disabled} onClick={() => void run(() => arrange(c.url,"down"))}>Bajar imagen</button>
+                    <button disabled={busy || disabled || imageIndex <= 0} onClick={() => void run(() => arrange(c.url,"up"))}>Subir imagen</button>
+                    <button disabled={busy || disabled || imageIndex >= savedImages.length - 1} onClick={() => void run(() => arrange(c.url,"down"))}>Bajar imagen</button>
                   </>}
                   <button disabled={busy || disabled} onClick={() => void run(() => arrange(c.url,"remove"))}>Quitar de ficha</button>
                 </span>}
