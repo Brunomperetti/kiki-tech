@@ -275,11 +275,12 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
         if isinstance(value, dict) and isinstance(value.get("text"), str) and len(value["text"]) <= 5000:
             if claims.no_applicable(value["text"]):
                 warnings.append(str(key)[:80] + ": no aplicable declarado por el modelo; no es un hecho aprobado")
-                continue
             urls = value.get("citations") or []
             matched = isinstance(urls, list) and 1 <= len(urls) <= 8 and all(isinstance(u, str) and normalized_reference(u) in source_index for u in urls)
             code = {"ingredients": "COMPOSITION", "allergens": "ALLERGENS", "nutrition": "NUTRITION", "certifications": "CERTIFICATION", "dosage": "DOSAGE", "health": "HEALTH"}.get(key, "TECHNICAL_CANDIDATE")
             held_claims.append({"field": str(key)[:80], "text": value["text"], "code": code, "citations": urls if matched else [], "references_matched": matched, "reason": "Dato técnico pendiente; no se incorpora a la ficha", "required_evidence": claims.REQUIRED.get(code, "Documento específico vigente y revisión humana de esta variante"), "verified": False, "approvable_as_web_content": False})
+            if claims.no_applicable(value["text"]):
+                held_claims[-1].update(status="DECLARED_NOT_APPLICABLE_UNVERIFIED", reason="Aplicabilidad declarada por el modelo, pendiente de revisión humana", required_evidence="Confirmar la aplicabilidad para esta variante; no es un hecho comercial aprobado")
     canonical_keys = [contract.ALIASES.get(k, k) for k in data["fields"]]
     for original_key, original_value in data["fields"].items():
         key, value = contract.field(original_key, original_value)
@@ -295,7 +296,7 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
             reason = "Texto inválido o fuera del límite editorial"
         elif role_problem(key, value["text"]):
             reason = role_problem(key, value["text"])
-        elif value["text"].strip().casefold() in {"unknown", "null", "none", "desconocido", "pendiente", "no disponible", "sin información", "sin datos", "n/a"}:
+        elif claims.no_applicable(value["text"]) or value["text"].strip().casefold() in {"unknown", "null", "none", "desconocido", "pendiente", "no disponible", "sin información", "sin datos", "n/a"}:
             reason = "Dato pendiente: no se incorpora un marcador de ausencia como contenido comercial"
         else:
             urls = value.get("citations")

@@ -143,3 +143,23 @@ def test_retained_ingredient_fragment_cannot_migrate_or_recombine_in_other_field
     assert fields['title']['value'] == 'Turrón de Alicante El Antiguo'
     assert sum(c['code'] == 'COMPOSITION' for c in held) == 3
     assert any(c['code'] == 'UNCERTAIN' and 'Por eso' in c['text'] for c in held)
+
+
+
+def test_new_non_applicable_declaration_reaches_export_without_becoming_approved(engine, config):
+    from app.services.documental.source_intake_storage import SourceIntakeJob
+    with Session(engine) as db:
+        flow, job = new_flow(db)
+        execute(flow, job, lambda identity, _: response(identity, fields={"title":{"text":identity["product_name"],"citations":[URL]}, "manufacturer":{"text":"No aplica","citations":[URL]}}, technical_candidates={"nutrition": {"text":"No aplica", "citations":[URL]}}))
+        row = db.get(SourceIntakeJob, job["id"]).items[0]
+        declaration = next(c for c in row["automation"]["openai_research"]["held_claims"] if c["field"] == "nutrition")
+        assert declaration["status"] == "DECLARED_NOT_APPLICABLE_UNVERIFIED"
+        assert declaration["citations"] == [URL] and declaration["references_matched"]
+        assert not declaration["verified"] and not declaration["approvable_as_web_content"]
+        exported = summarize(db, [row])["items"][0]
+        assert exported["not_applicable_count"] == 1
+        assert exported["not_applicable_candidates"] == [declaration]
+        assert "nutrition" not in exported["pending_fields"]
+        assert "nutrition" not in exported["commercial_values"]
+        assert "manufacturer" not in exported["commercial_values"]
+        assert not any(c["field"] == "nutrition" for c in exported["held_claims"])

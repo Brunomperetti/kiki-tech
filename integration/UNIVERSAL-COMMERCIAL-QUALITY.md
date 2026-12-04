@@ -39,11 +39,11 @@ La diferencia 7/8 no demuestra por sí sola un alias: el código contaba despué
 
 ## Diagnóstico exportado
 
-Se reutiliza el botón existente de exportación, sin endpoint ni persistencia paralelos. Incluye valores comerciales propuestos, referencias por campo/fragmento, claves almacenadas separadas, motivos de retención, afirmaciones retenidas deduplicadas, faltantes declarados, candidatos no aplicables no verificados, clasificación sobre taxonomía capturada, exclusiones y advertencias. `count_scope=VALIDATED_WEB_PROPOSALS` explicita el alcance; una propuesta no es una ficha aprobada ni un campo guardado. Los candidatos sin vigencia se separan como datos sólo para revisión. Se conservan consumo y costo informado, sin inventar facturación ni sumar documentos a las fuentes web. No se exportan credenciales, cabeceras ni el texto completo del proveedor.
+Se reutiliza el botón existente de exportación, sin endpoint ni persistencia paralelos. Incluye valores comerciales propuestos, referencias por campo/fragmento, claves almacenadas separadas, motivos de retención, afirmaciones retenidas deduplicadas, faltantes declarados, candidatos no aplicables no verificados (incluyendo nuevas declaraciones estructuradas con sus referencias), clasificación sobre taxonomía capturada, exclusiones y advertencias. `count_scope=VALIDATED_WEB_PROPOSALS` explicita el alcance; una propuesta no es una ficha aprobada ni un campo guardado. Los candidatos sin vigencia se separan como datos sólo para revisión. Se conservan consumo y costo informado, sin inventar facturación ni sumar documentos a las fuentes web. No se exportan credenciales, cabeceras ni el texto completo del proveedor.
 
 ## Validación y capturas
 
-- Backend completo: 1.942 aprobadas; control focalizado final: 226 aprobadas, incluida la regresión adicional de recombinación. CI vuelve a ejecutar todo sobre el commit publicado.
+- Backend completo: 1.942 aprobadas; control focalizado final: 227 aprobadas, incluida la regresión adicional de recombinación. CI vuelve a ejecutar todo sobre el commit publicado.
 - PostgreSQL 18 descartable: 36 regresiones; se amplió el recorrido de fragmentos para comprobar porcentaje retenido, tags parciales, auditoría, persistencia y conteos.
 - Playwright: 64 demo, 12 conectadas escritorio/celular y comprobación final de cuatro casos OpenAI sobre el código final.
 - Ruff, TypeScript y builds demo/integración/producción. Se conserva el aviso no bloqueante de tamaño de bundles y la deprecación Starlette/AnyIO.
