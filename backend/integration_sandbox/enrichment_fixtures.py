@@ -120,6 +120,7 @@ def install_web_research(config):
             import json
             data = json.loads(result["output"][1]["content"][0]["text"])
             data["fields"]["description"]["text"] += " Ayuda a las articulaciones. Envase individual identificado en la referencia."
+            data["missing"] = {"nutrition": "Documento específico pendiente", "certifications": "Sin evidencia vigente"}
             data["technical_candidates"] = {"allergens": {"text": "Puede contener trazas de maní.", "citations": data["fields"]["description"]["citations"]}}
             result["output"][1]["content"][0]["text"] = json.dumps(data, ensure_ascii=False)
             result["output"][0]["action"]["sources"].extend({"type": "url", "url": f"https://specialist.example.org/synthetic-source-{n}"} for n in range(1, 12))
