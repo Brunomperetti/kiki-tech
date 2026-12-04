@@ -228,3 +228,20 @@ def test_catalogue_fallback_cannot_reintroduce_held_health_claim(engine,config,m
         preview=cards(flow,job['id'])['items'][0]
         assert 'short_description' not in preview['changes']
         assert any(h['code']=='HEALTH_PURPOSE' for h in preview['web_research']['held_claims'])
+
+
+@pytest.mark.parametrize('generated, expected', [
+    ('No incluye estuche. Incluye accesorios.', False),
+    ('Incluye estuche. No incluye accesorios.', False),
+    ('No incluye accesorios.', False),
+    ('No incluye accesorios ni estuche. Incluye accesorios.', False),
+    ('No incluye accesorios ni estuche.', True),
+])
+def test_editorial_preserves_entire_negative_proposition(generated, expected):
+    candidate = {'id': 'description:0', 'field': 'product_description',
+                 'value': 'No incluye accesorios ni estuche.', 'state': 'CANDIDATE',
+                 'verified': False, 'citations': [], 'reference_matches': []}
+    ctx = {'candidates': [candidate], 'research': {'response_id': 'resp_synthetic'}}
+    accepted, held = editorial.validate({'description': {'value': generated, 'evidence_ids': [candidate['id']]}}, ctx, {'product_name': 'Semillas'})
+    assert ('description' in accepted) is expected
+    assert bool(held) is not expected

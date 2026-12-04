@@ -95,10 +95,15 @@ def validate(generated, ctx, identity):
             checked = evidence_ai.validate_candidates({key: {'text': field['value'], 'evidence_ids': field.get('input_candidate_ids', field['evidence_ids'])}}, ctx['candidates'])[key]
             value = checked['value']
             sources = [by_id[i] for i in checked['evidence_ids']]
-            for source in sources:
-                negations = set(re.findall(r'\b(?:no|sin|excepto)\b', source['value'].casefold()))
-                if not negations <= set(evidence_ai.tokens(value)):
-                    raise ValueError('La redacción eliminó una negación o excepción del respaldo')
+            # A bag of words cannot establish the scope of a negation.
+            # Preserve the entire negative proposition verbatim (except
+            # whitespace/case), rather than risk inverting an exclusion.
+            negation = re.compile(r'\b(?:no|sin|excepto|ni|nunca|tampoco|salvo|excluye|excluidos?|excluidas?)\b', re.I)
+            negative_sources = [s['value'] for s in sources if negation.search(s['value'])]
+            if negative_sources or negation.search(value):
+                normalized_value = ' '.join(value.casefold().split())
+                if not negative_sources or any(' '.join(s.casefold().split()) != normalized_value for s in negative_sources):
+                    raise ValueError('La redacción modificó el alcance de una negación o excepción del respaldo')
             urls = list(dict.fromkeys(u for s in sources for u in s['citations']))
             _, fragments, critical = claims.separate(value, key, urls)
             from app.services.ecomm_ai_editor_service import _needs_pack_verification
