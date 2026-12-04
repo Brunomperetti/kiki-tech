@@ -25,6 +25,9 @@ test("recuperar H5 guardado, revisar identidad, miniaturas y aprobar desde la fi
   await page.getByRole("button", { name: "Buscar", exact: true }).click();
   await page.locator(`[data-ecomm-id="${id}"]`).getByRole("checkbox").check();
   const flow = page.getByTestId("commercial-three-step");
+  // Exercise the preserved documentary mode explicitly; it is never an OpenAI fallback.
+  await flow.getByText("Opciones de investigación y consumo", {exact:true}).click();
+  await flow.getByLabel("Proveedor de investigación").selectOption("TAVILY");
   await flow
     .getByRole("button", { name: "Completar productos", exact: true })
     .click();

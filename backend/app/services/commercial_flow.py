@@ -53,7 +53,7 @@ class CommercialFlow:
             raise ValueError("El lote no pertenece a Preparar fichas comerciales")
         return job
 
-    def create(self, key, ids, *, background, simple=False, research_provider=None):
+    def create(self, key, ids, *, background, simple=False, research_provider=None, editorial_pipeline=False):
         selected = research_provider or getattr(get_settings(), "kiki_commercial_research_provider", "TAVILY")
         if selected not in {"TAVILY", "OPENAI_WEB_SEARCH"}:
             raise ValueError("Proveedor de investigación no permitido")
@@ -77,6 +77,7 @@ class CommercialFlow:
                     "paused": False,
                     "network_authorization": "EXPLICIT_SINGLE_BATCH",
                     "simple": simple is True,
+                    "editorial_pipeline": editorial_pipeline is True and selected == "OPENAI_WEB_SEARCH",
                 }
             self.service.queue._update(job, rows, "COMMERCIAL_FLOW_AUTHORIZED")
         if simple and selected != "OPENAI_WEB_SEARCH":

@@ -84,6 +84,9 @@ def _attach(row, record, result, *, reused=False):
         _blocked(row, "La búsqueda se ejecutó, pero no hay campos ordinarios con citas válidas para aprobar; revisar faltantes y evidencia crítica", "OPENAI_NO_REVIEWABLE_FIELDS")
         return
     row["processing"] = {**_processing(row), "phase": "WEB_CANDIDATES", "finished_at": now().isoformat(), "retryable": False, "error_code": None}
+    if row["automation"].get("commercial_flow", {}).get("editorial_pipeline"):
+        row["automation"]["editorial"] = {"state": "PENDING"}
+        row.update(state="PENDING", next_action="AUTOMATIC_EDITORIAL")
 
 
 def _blocked(row, message, code):
@@ -106,6 +109,9 @@ def step(service, ident, revision, *, client=None):
     from app.services.commercial_flow import CommercialFlow
     if CommercialFlow.paused(job):
         raise ValueError("El lote está pausado")
+    if any(r.get("automation", {}).get("editorial", {}).get("state") in {"PENDING", "RUNNING"} for r in job.items):
+        from .automatic_editorial import step as editorial_step
+        return editorial_step(service, ident, revision)
     rows = deepcopy(job.items)
     running = next((r for r in rows if r["state"] == "RUNNING"), None)
     if running:
@@ -226,6 +232,11 @@ def proposals(row, source):
             return {}, info
         return {}, None
     result = web.revalidate_content(result, source)
+    editorial = row.get("automation", {}).get("editorial") or {}
+    if editorial.get("state") == "COMPLETED":
+        # The card supplies the context check under the existing read transaction.
+        result = deepcopy(result)
+        result["fields"].update(editorial.get("fields", {}))
     when = datetime.fromisoformat(result["researched_at"])
     fresh = when.tzinfo is not None and timedelta(0) <= now() - when <= timedelta(hours=get_settings().kiki_openai_research_cache_hours)
     current = identity_pin(source) == row["expected_identity_v2"]
@@ -234,6 +245,12 @@ def proposals(row, source):
     held_claims = deepcopy(result.get("held_claims", []))
     for key, field in result["fields"].items():
         field = deepcopy(field)
+        if editorial and (key == "seo_title" and len(field["value"]) > 70 or key == "seo_description" and len(field["value"]) > 160):
+            held.append({"field": key, "reason": "Falta una redacción dentro del límite SEO del canal"})
+            continue
+        if editorial and key == "seo_keywords" and any(len(tag.strip().split()) > 4 or len(tag.strip()) > 60 for tag in field["value"].split(",")):
+            held.append({"field": key, "reason": "Faltan tags individuales; no se usa el título completo como etiqueta"})
+            continue
         value, fragments, pending = web.claims.separate(field["value"], key, field["citations"])
         held_claims.extend(pending)
         reason = web.field_identity_issue(source, key, value)
@@ -247,7 +264,7 @@ def proposals(row, source):
         else:
             safe[key] = field
     eligible = safe if fresh and current and row["state"] != "RUNNING" else {}
-    return deepcopy(eligible), {"response_id": result["response_id"], "model": result["model"], "researched_at": result["researched_at"], "provenance": result["provenance"], "identity": result["identity"], "identity_validation": result["identity_validation"], "content_policy": web.claims.POLICY, "content_revalidated_from_stored": result.get("content_revalidated_from_stored", False), "held_claims": held_claims, "citation_kind": result.get("citation_kind", "NATIVE_URL_CITATION"), "stored_response_revalidated": result.get("stored_response_revalidated", False), "field_references": {k: {"value": f["value"], "kind": f.get("citation_kind", "NATIVE_URL_CITATION"), "references": f.get("reference_matches", []), "fragments": f.get("fragments", [])} for k, f in safe.items()}, "usage": result["usage"], "cost": result["cost"], "sources_consulted": result["sources_consulted"], "held_fields": held, "contradictions": result["contradictions"], "missing": result["missing"], "original_archived": False, "fresh": fresh, "synthetic": result.get("synthetic", False), "cache_reused": row.get("automation", {}).get("openai_cache_reused", False), "fingerprint": digest(result)}
+    return deepcopy(eligible), {"response_id": result["response_id"], "model": result["model"], "researched_at": result["researched_at"], "provenance": result["provenance"], "identity": result["identity"], "identity_validation": result["identity_validation"], "editorial": deepcopy(editorial) if editorial else None, "content_policy": web.claims.POLICY, "content_revalidated_from_stored": result.get("content_revalidated_from_stored", False), "held_claims": held_claims, "citation_kind": result.get("citation_kind", "NATIVE_URL_CITATION"), "stored_response_revalidated": result.get("stored_response_revalidated", False), "field_references": {k: {"value": f["value"], "kind": f.get("citation_kind", "NATIVE_URL_CITATION"), "references": f.get("reference_matches", []), "fragments": f.get("fragments", [])} for k, f in safe.items()}, "usage": result["usage"], "cost": result["cost"], "sources_consulted": result["sources_consulted"], "held_fields": held, "contradictions": result["contradictions"], "missing": result["missing"], "original_archived": False, "fresh": fresh, "synthetic": result.get("synthetic", False), "cache_reused": row.get("automation", {}).get("openai_cache_reused", False), "fingerprint": digest(result)}
 
 
 def promote(flow, job_id, expected_version, target, reason):

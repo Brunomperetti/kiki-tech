@@ -30,8 +30,8 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
   await page.locator(`[data-ecomm-id="${id}"]`).getByRole("checkbox").check();
   const flow = page.getByTestId("commercial-three-step");
   await expect(flow).toContainText("Lote anterior pausado");
-  await expect(flow.getByLabel("Proveedor de investigación")).toBeEnabled();
-  await flow.getByLabel("Proveedor de investigación").selectOption("OPENAI_WEB_SEARCH");
+  // Completar defaults to the automatic OpenAI pipeline; no tool activation.
+  await expect(flow.getByLabel("Proveedor de investigación")).toHaveValue("OPENAI_WEB_SEARCH");
   await expect(flow).toContainText("No se consumirá Tavily");
   await flow.getByRole("button", { name: "Completar productos", exact: true }).click();
   const started = page.waitForResponse(r => r.url().endsWith("/commercial-flow") && r.request().method() === "POST");
@@ -43,6 +43,10 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
   const research = card.getByTestId("openai-web-research");
   await research.locator(":scope > summary").click();
   await expect(research).toContainText("PRUEBA SINTÉTICA");
+  await expect(research.getByTestId("automatic-editorial")).toContainText("Lista para revisión humana");
+  await expect(research.getByTestId("automatic-editorial")).toContainText("1100 tokens de entrada");
+  await expect(card).toContainText("Ficha redactada");
+  expect((await (await page.request.get(`/api/ecomm-app/workspace/${id}`, { headers: { "X-Kiki-UI": "v2" } })).json()).fields.description || "").not.toContain("Semillas de ensayo para ensaladas");
   await expect(research).toContainText("ingredients");
   if (mode === "source-reference") {
     await expect(research).toContainText("sin anotación nativa");
@@ -66,11 +70,12 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
     await expect(diagnostics.locator(":scope > summary")).toContainText("campos comerciales recuperados");
   }
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", await page.evaluate(() => document.body.clientWidth));
-  await card.screenshot({ path: mode === "native" ? `artifacts/openai-research-${info.project.name}.png` : `artifacts/commercial-quality-${info.project.name}.png` });
+  await card.screenshot({ path: mode === "native" ? `artifacts/openai-research-${info.project.name}.png` : `artifacts/automatic-editorial-${info.project.name}.png` });
   await card.getByRole("button", { name: "Aprobar ficha", exact: true }).click();
   await expect(card).toContainText(/Aprobada y guardada|Revisada · se conservaron los valores/);
   const saved = await (await page.request.get(`/api/ecomm-app/workspace/${id}`, { headers: { "X-Kiki-UI": "v2" } })).json();
   expect(saved.fields.description).toContain("Semillas de ensayo");
+  expect(saved.fields.description).not.toMatch(/nutrir|articulaciones|salud de/);
   expect(saved.fields.sources.some((s: { url: string; verified: boolean }) => s.url.includes("manufacturer.example.org") && !s.verified)).toBe(true);
   const after = await (await page.request.get(`/api/ecomm-app/workspace/${id}/evidence`, { headers: { "X-Kiki-UI": "v2" } })).json();
   expect(after.documents.length).toBe(before.documents.length);

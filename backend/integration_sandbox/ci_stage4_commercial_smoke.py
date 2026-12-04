@@ -704,6 +704,59 @@ class Stage4Commercial(unittest.TestCase):
                 self.assertEqual(audit["fragments"], candidate["fragments"])
                 self.assertFalse(audit["verified_documentary_fact"])
 
+    def test_automatic_editorial_two_operators_one_paid_slot_and_human_save_pg18(self):
+        from unittest.mock import patch
+        from sqlalchemy import select, func
+        from sqlalchemy.orm import Session
+        from app.database.models import KikiEcommAiDailySlot
+        from app.services.documental import openai_research_workflow as workflow
+        from app.services.documental import automatic_editorial
+        from app.services.commercial_flow import CommercialFlow
+        from app.services.commercial_cards import cards, approve
+        from app.services.ecomm_api_product_workspace_service import EcommApiProductWorkspace
+        from integration_sandbox.enrichment_fixtures import synthetic_web_response
+        actor = SimpleNamespace(id=83)
+        config = self.settings.model_copy(update={"kiki_ai_enabled": True, "kiki_ai_api_key": "SYNTHETIC-NOT-A-CREDENTIAL", "kiki_openai_research_enabled": True, "kiki_v2_ai_generation_enabled": False})
+        calls = []
+        def copy(facts, model, key, *, candidate_mode):
+            self.assertTrue(candidate_mode)
+            self.assertTrue(all(not f['verified'] and f['state']=='CANDIDATE' for f in facts))
+            calls.append(1)
+            f = next(f for f in facts if f['field']=='product_description')
+            return {'description': {'value':f['value'], 'evidence_ids':[f['id']]}}, {'prompt_tokens':1100, 'completion_tokens':250}
+        with patch.object(workflow, 'get_settings', lambda: config):
+            with Session(self.engine) as db:
+                flow = CommercialFlow(db, actor)
+                job = flow.create(str(uuid4()), [self.ids[0]], background=False, simple=True, research_provider='OPENAI_WEB_SEARCH', editorial_pipeline=True)
+                workflow.step(flow.service, job['id'], job['revision'], client=lambda i,_:synthetic_web_response(i))
+                job = flow.detail(job['id'])
+                self.assertTrue(cards(flow, job['id'])['items'][0]['blockers'])
+            barrier = Barrier(2)
+            def redact():
+                with Session(self.engine) as db:
+                    barrier.wait(timeout=10)
+                    try:
+                        flow = CommercialFlow(db, actor)
+                        automatic_editorial.step(flow.service, job['id'], job['revision'], client=copy)
+                        return 'COMPLETED'
+                    except ValueError:
+                        db.rollback()
+                        return 'CONFLICT'
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                states = list(pool.map(lambda _: redact(), range(2)))
+            self.assertCountEqual(states, ['COMPLETED','CONFLICT'])
+            self.assertEqual(calls,[1])
+            with Session(self.engine) as db:
+                self.assertEqual(db.scalar(select(func.count()).select_from(KikiEcommAiDailySlot)),1)
+                flow = CommercialFlow(db,actor)
+                preview = cards(flow,job['id'])['items'][0]
+                self.assertFalse(preview['approved'])
+                self.assertFalse(preview['blockers'])
+                candidate=preview['changes']['description']
+                saved=approve(flow,job['id'],[{'ecomm_id':self.ids[0],'expected_fingerprint':preview['fingerprint'],'fields':{'description':candidate['value']},'reason':'SYNTHETIC human review of automatic pre-approval editorial candidates.'}])
+                self.assertEqual(saved['items'][0]['state'],'SAVED_DRAFT')
+                self.assertEqual(EcommApiProductWorkspace(db).get(self.ids[0])['fields']['description'],candidate['value'])
+
     def test_openai_cited_candidates_persist_without_originals_and_editor_cas_pg18(self):
         from unittest.mock import patch
         from sqlalchemy import select, func
