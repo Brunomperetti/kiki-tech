@@ -35,5 +35,6 @@ def compose(fields):
         evidence_ids=list(dict.fromkeys(i for b in bases for i in b.get("evidence_ids", []))),
         reference_matches=[r for b in bases for r in b.get("reference_matches", [])],
         derived_from_fields=[k for k in ("short_description", "details", "presentation") if k in fields],
-        editorial_composition="DETERMINISTIC_EXTRACTIVE", verified=False)
+        editorial_composition="DETERMINISTIC_EXTRACTIVE",
+        citation_kind="SEARCH_SOURCE_REFERENCE" if any(b.get("citations") for b in bases) else "CATALOG_CONTEXT", verified=False)
     fields["description"] = field

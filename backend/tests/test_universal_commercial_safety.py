@@ -74,6 +74,8 @@ def test_deterministic_composition_is_extractive_and_preserves_scope_and_provena
     assert fields['description']['value'] == 'Mix para ensaladas.\n\nNo incluye accesorios.\n\nPack x2 de 250 g.'
     assert fields['description']['citations'] == [URL, OTHER]
     assert not fields['description']['verified']
+    assert fields['description']['citation_kind'] == 'SEARCH_SOURCE_REFERENCE'
+    assert fields['description']['editorial_composition'] == 'DETERMINISTIC_EXTRACTIVE'
     original = deepcopy(fields)
     compose(fields)
     assert fields == original
