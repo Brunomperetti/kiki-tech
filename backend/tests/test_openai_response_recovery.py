@@ -169,3 +169,45 @@ def test_reported_product_contract_reconstruction_is_explicitly_synthetic(name, 
     assert "brand" not in result["fields"]
     assert not result["identity_validation"]["model_ean_is_independent_verification"]
     assert not result["facts_verified"]
+
+
+
+def test_cache_consuming_batch_cannot_offer_or_replay_original_batch_receipt(engine, config, monkeypatch):
+    from test_openai_web_research import execute
+    from app.services.commercial_cards import cards
+    with Session(engine) as db:
+        origin, first = new_flow(db)
+        execute(origin, first)
+        consumer, second = new_flow(db)
+        def forbidden(*_):
+            pytest.fail("Cache/revalidation must not make paid calls")
+        monkeypatch.setattr(web, "call", forbidden)
+        cached = execute(consumer, second, forbidden)
+        attempt = cached["items"][0]["automation"]["openai_attempt"]
+        record = db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == attempt))
+        original = deepcopy(record.payload[0])
+        assert original["job_id"] == first["id"] != second["id"]
+        assert cached["items"][0]["automation"]["openai_cache_reused"]
+        before_origin = cards(origin, first["id"])["items"][0]
+        before_consumer = cards(consumer, second["id"])["items"][0]
+        assert before_origin["web_research"]["stored_response_reprocess_available"]
+        assert not before_consumer["web_research"]["stored_response_reprocess_available"]
+        assert before_consumer["web_proposals"]  # Reuse still supports ordinary human review.
+        assert not before_consumer["approved"]
+        with pytest.raises(ValueError, match="no pertenece"):
+            workflow.revalidate_stored(consumer, second["id"], IDENT, cached["revision"])
+        db.rollback()
+        assert db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == attempt)).payload[0] == original
+        assert consumer.detail(second["id"])["revision"] == cached["revision"]
+        # Only the original batch can audit replay; it stays offline/idempotent.
+        revision = origin.detail(first["id"])["revision"]
+        recovered = workflow.revalidate_stored(origin, first["id"], IDENT, revision)
+        assert recovered["items"][0]["automation"]["openai_research"]["fields"]
+        receipt = db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == attempt)).payload[0]
+        assert len(receipt["validation_history"]) == 1
+        event = receipt["validation_history"][0]
+        assert event["new_paid_requests"] == event["network_requests"] == 0
+        assert {k: v for k, v in receipt.items() if k != "validation_history"} == original
+        assert not cards(consumer, second["id"])["items"][0]["web_research"]["stored_response_reprocess_available"]
+        assert not cards(origin, first["id"])["items"][0]["web_research"]["stored_response_reprocess_available"]
+        assert workflow.revalidate_stored(origin, first["id"], IDENT, revision)["revision"] == recovered["revision"]
