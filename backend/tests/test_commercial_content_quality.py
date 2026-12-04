@@ -43,7 +43,7 @@ def test_context_not_isolated_words(text):
     assert value == text and fragments and not held
 
 
-@pytest.mark.parametrize("text", ["Este formato alivia el dolor y se presenta en bolsa.", "No hay evidencia de que reduzca el colesterol.", "Puede contener trazas de maní, con envase individual.", "Contiene 6 unidades y vitamina C.", "Reduce el colesterol, pero esto no fue verificado.", "La marca recomienda consumir 2 cápsulas por día.", "Sin soja.", "Libre de maní.", "Efecto antioxidante."])
+@pytest.mark.parametrize("text", ["Este formato alivia el dolor y se presenta en bolsa.", "No hay evidencia de que reduzca el colesterol.", "Puede contener trazas de maní, con envase individual.", "Contiene 6 unidades y vitamina C.", "Reduce el colesterol, pero esto no fue verificado.", "La marca recomienda consumir 2 cápsulas por día.", "Sin soja.", "Libre de maní.", "Efecto antioxidante.", "Contiene 250 g de colágeno.", "Contiene 6 unidades de vitamina C.", "Acción antiinflamatoria.", "Propiedades antiinflamatorias.", "Propiedades antioxidantes.", "Acción analgésica."])
 def test_do_not_launder_mixed_or_negated_claim(text):
     value, fragments, held = claims.separate(text, "description", [URL])
     assert not value and not fragments and held
@@ -122,3 +122,25 @@ def test_prompt_distinguishes_copy_roles_technical_candidates_and_taxonomy():
     prompt = web.prompt(IDENTITY)
     for text in ("technical_candidates", "fabricante", "contrasten", "Tiendanube", "No inventes", "oraciones completas", "Descripción larga", "SEO"):
         assert text in prompt if text != "contrasten" else "Contrastá" in prompt
+
+
+@pytest.mark.parametrize("text", ["Contiene 250 g de colágeno.", "Acción antiinflamatoria.", "Propiedades antiinflamatorias."])
+def test_quantity_and_grammatical_health_claims_are_held_by_validator(text):
+    raw = response(fields={"description": {"text": text, "citations": [URL]}})
+    result = valid(raw)
+    assert "description" not in result["fields"]
+    assert any(h["text"] == text for h in result["held_claims"])
+
+
+def test_saved_research_preserves_sources_beyond_first_group():
+    url = "https://zz-source.example.org/products/mix-250g"
+    raw = response(fields={"description": {"text": "Mix de semillas para ensaladas.", "citations": [url]}})
+    raw["output"][0]["action"]["sources"] = [{"url": f"https://a{i:03d}.example.org/products/mix-250g"} for i in range(80)]
+    raw["output"].insert(1, {"type": "web_search_call", "status": "completed", "action": {"type": "search", "sources": [{"url": url}]}})
+    stored = valid(raw)
+    assert len(stored["sources_consulted"]) == 81 and stored["fields"]["description"]["citations"] == [url]
+    stored.pop("content_policy")
+    original = deepcopy(stored)
+    recovered = web.revalidate_content(stored, IDENTITY)
+    assert recovered["fields"]["description"] == original["fields"]["description"]
+    assert recovered["usage"] == original["usage"] and stored == original

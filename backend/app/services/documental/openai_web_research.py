@@ -323,12 +323,16 @@ def revalidate_content(result, identity):
     """
     if result.get("content_policy") == claims.POLICY or not result.get("generated_content"):
         return result
+    # These are bounded groups of the saved registry, not new provider calls.
+    # Preserve every registered URL; validate_response caps each group at 80.
+    sources = result["sources_consulted"]
+    calls = [{"type": "web_search_call", "status": "completed", "action": {
+        "type": "search", "sources": [{"url": u} for u in sources[i:i + 80]]}}
+        for i in range(0, len(sources), 80)]
     raw = {"id": result["response_id"], "status": "completed", "model": result["model"],
-           "output": [{"type": "web_search_call", "status": "completed", "action": {
-               "type": "search", "sources": [{"url": u} for u in result["sources_consulted"]]}},
-               {"type": "message", "role": "assistant", "content": [{"type": "output_text",
+           "output": [*calls, {"type": "message", "role": "assistant", "content": [{"type": "output_text",
                  "text": result["generated_content"], "annotations": result.get("native_annotations", [])}]}]}
-    updated = validate_response(raw, identity, expected_model=result["requested_model"], max_tool_calls=1)
+    updated = validate_response(raw, identity, expected_model=result["requested_model"], max_tool_calls=len(calls))
     return {**result, **{k: updated[k] for k in ("fields", "held_fields", "held_claims", "content_policy")},
             "content_revalidated_from_stored": True}
 
