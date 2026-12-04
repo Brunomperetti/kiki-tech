@@ -164,7 +164,12 @@ def media_context(flow, job_id, eid):
         eid, session=flow.session
     )
     result = media_review_registry(research, eid, saved["fields"])
-    result["candidates"] = candidates(research, research.dossier(eid))
+    case = research.dossier(eid)
+    result["candidates"] = candidates(research, case)
+    from .documental.catalog_media import captured_candidates
+    for resource in captured_candidates(flow.db, case, research.source_record(eid)):
+        if not any(r["url"] == resource["url"] and r["kind"] == resource["kind"] for r in result["candidates"]):
+            result["candidates"].append(resource)
     return result
 
 
@@ -188,7 +193,7 @@ def add_media(
         ),
         None,
     )
-    if not candidate:
+    if not candidate or (not document_id and candidate.get("origin") not in {"ECOMM_VARIANT_CAPTURE", "TN_VERIFIED_LINK_CAPTURE"}):
         raise ValueError(
             "El recurso no pertenece al original vigente del producto exacto"
         )

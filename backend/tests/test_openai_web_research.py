@@ -558,7 +558,10 @@ def test_partial_claims_diagnostics_save_audit_and_recovery(engine, config):
         totals = flow.detail(job["id"])["research_diagnostics"]["totals"]
         assert totals["documents_recovered"] == totals["facts_extracted"] == 0
         assert totals["web_sources_consulted"] == 12
-        assert totals["commercial_fields_recovered"] == totals["fields_pending_validation"] == 1
+        assert totals["fields_pending_validation"] == 1
+        diagnostics = flow.detail(job["id"])["research_diagnostics"]["items"][0]
+        assert totals["commercial_fields_recovered"] == len(diagnostics["commercial_values"]) == len(diagnostics["cited_web_fields"])
+        assert diagnostics["commercial_values"]["short_description"] in candidate["value"]
         decision = {"ecomm_id": IDENT, "expected_fingerprint": before["fingerprint"], "fields": {"description": candidate["value"]}, "reason": "SYNTHETIC human review of ordinary fragments, health statement remains pending."}
         report = approve(flow, job["id"], [decision])
         assert report["items"][0]["state"] == "SAVED_DRAFT"

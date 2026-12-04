@@ -152,7 +152,7 @@ test("tres pasos: completar, aprobar ficha parcial y crear/actualizar oculto des
   );
 });
 
-test("20 productos: completar y aprobar juntos sin procedimientos técnicos", async ({
+test("@batch20 20 productos: completar y aprobar juntos sin procedimientos técnicos", async ({
   page,
   context,
 }, info) => {
@@ -204,7 +204,7 @@ test("20 productos: completar y aprobar juntos sin procedimientos técnicos", as
     result.items.every((r: { state: string }) => r.state === "SAVED_DRAFT"),
   ).toBe(true);
   await expect(
-    flow.getByRole("button", { name: "Aprobada y guardada", exact: true }),
+    flow.getByRole("button", { name: /Aprobada y guardada|Revisada · se conservaron los valores/, exact: true }),
   ).toHaveCount(20);
   await expect(
     flow.getByRole("button", { name: "Enviar a Tiendanube", exact: true }),
@@ -222,7 +222,7 @@ test("20 productos: completar y aprobar juntos sin procedimientos técnicos", as
     : previousDescription + "\n";
   await secondDescription.fill(secondEdit);
   await firstCard.getByRole("button", { name: "Aprobar cambios", exact: true }).click();
-  await expect(firstCard.getByRole("button", { name: "Aprobada y guardada", exact: true })).toBeVisible();
+  await expect(firstCard.getByRole("button", { name: /Aprobada y guardada|Revisada · se conservaron los valores/, exact: true })).toBeVisible();
   await expect(secondDescription).toBeEditable();
   await expect(secondDescription).toHaveValue(secondEdit);
   await expect(flow.getByRole("button", { name: "Enviar a Tiendanube", exact: true })).toBeDisabled();

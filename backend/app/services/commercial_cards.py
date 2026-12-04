@@ -275,6 +275,9 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     if web_info and web_fields:
         from .documental.commercial_claims import taxonomy_candidates
         taxonomy_candidates(web_fields, web_info, options)
+    if web_info:
+        from .documental.commercial_claims import filter_candidates
+        filter_candidates(proposed, web_info.setdefault("held_claims", []))
     proposed.update(web_fields)
     # A name alone can support a partial title, never an inferred presentation.
     if "title" not in proposed and source.get("product_name"):
@@ -298,6 +301,16 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         # catalogue-name fallback. Existing saved content is never erased.
         from .documental.commercial_claims import avoid_repetition
         web_info["held_fields"].extend(avoid_repetition(proposed))
+    # The documentary route must not offer a repeated title as short copy/SEO
+    # either. Keep reinforced documentary claims in their original fields;
+    # deterministic reconstruction consumes only independently ordinary inputs.
+    from .documental import commercial_claims
+    from .documental.commercial_editorial_composition import compose
+    editorial_warnings = commercial_claims.avoid_repetition(proposed)
+    ordinary = {k: deepcopy(v) for k, v in proposed.items()
+                if isinstance(v.get("value"), str) and not commercial_claims.separate(v["value"], k, v.get("citations", []))[2]}
+    compose(ordinary)
+    proposed.update({k: v for k, v in ordinary.items() if k not in proposed})
     fields = deepcopy(saved["fields"])
     from .commercial_incremental import compare_fields, same
     comparisons = compare_fields(saved["fields"], proposed, prior_approval)
@@ -358,6 +371,8 @@ def card(flow, row, catalog=None, *, budget_checked=False):
             for m in candidates(research, item)
             if m.get("origin") in {"ARCHIVED_PRODUCT_JSONLD", "ARCHIVED_PRODUCT_METADATA"}
         ][:8]
+    from .documental.catalog_media import source_candidates
+    media_candidates.extend(source_candidates(source, eid))
     research_links = reference_links(source, search_references(row), fields.get("brand")) if enhanced else []
     for fact in eligible:
         doc = next(d for d in documents if d.id == fact["document_id"])
@@ -439,6 +454,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         "blockers": blockers,
         "missing_fields": [k for k in TEXT_LIMITS if not fields.get(k)],
         "missing": missing,
+        "editorial_warnings": editorial_warnings,
         "research_error": row.get("error"),
         "category_options": options["categories"],
         "category_suggestion_ids": suggestion,

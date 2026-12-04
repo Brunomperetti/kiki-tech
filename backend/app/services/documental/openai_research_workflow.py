@@ -316,6 +316,9 @@ def proposals(row, source):
         else:
             safe[key] = field
     web.claims.filter_candidates(safe, held_claims)
+    for claim in held_claims:
+        if web.claims.no_applicable(claim.get("text", "")):
+            claim["status"] = "DECLARED_NOT_APPLICABLE_UNVERIFIED"
     from .commercial_editorial_composition import compose
     compose(safe)
     eligible = safe if fresh and current and row["state"] != "RUNNING" else {}

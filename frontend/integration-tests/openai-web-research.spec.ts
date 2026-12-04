@@ -25,6 +25,7 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
   await page.getByRole("button", { name: "Ingresar", exact: true }).click();
   await expect(page.locator("#integration-search")).toBeVisible();
   const before = await (await page.request.get(`/api/ecomm-app/workspace/${id}/evidence`, { headers: { "X-Kiki-UI": "v2" } })).json();
+  const beforeSaved = await (await page.request.get(`/api/ecomm-app/workspace/${id}`, { headers: { "X-Kiki-UI": "v2" } })).json();
   await page.locator("#integration-search").fill(id);
   await page.getByRole("button", { name: "Buscar", exact: true }).click();
   await page.locator(`[data-ecomm-id="${id}"]`).getByRole("checkbox").check();
@@ -46,10 +47,14 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
   await expect(research.getByTestId("automatic-editorial")).toContainText("Lista para revisión humana");
   await expect(research.getByTestId("automatic-editorial")).toContainText("1100 tokens de entrada");
   await expect(card).toContainText("Ficha redactada");
-  expect((await (await page.request.get(`/api/ecomm-app/workspace/${id}`, { headers: { "X-Kiki-UI": "v2" } })).json()).fields.description || "").not.toContain("Semillas de ensayo para ensaladas");
+  const beforeApproval = await (await page.request.get(`/api/ecomm-app/workspace/${id}`, { headers: { "X-Kiki-UI": "v2" } })).json();
+  expect(beforeApproval.fields).toEqual(beforeSaved.fields);
+  expect(beforeApproval.version).toBe(beforeSaved.version);
   await expect(research).toContainText("ingredients");
   if (mode === "source-reference") {
     await expect(research).toContainText("sin anotación nativa");
+    await research.getByTestId("web-not-applicable").locator("summary").click();
+    await expect(research.getByTestId("web-not-applicable")).toContainText("Declaración del modelo, no decisión aprobada");
     await expect(research).toContainText("missing: formato alternativo normalizado");
     await expect(research).toContainText("Documento específico pendiente");
     await expect(research.getByTestId("web-research-coverage")).toContainText("12 fuentes web consultadas");

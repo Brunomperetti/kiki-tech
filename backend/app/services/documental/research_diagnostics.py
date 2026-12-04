@@ -64,6 +64,13 @@ def summarize(db, rows):
             "warnings": list(dict.fromkeys(w for r in refs for w in r.get("identity_warnings", []))),
             "fiche_state": "DOCUMENTARY_PROPOSAL" if useful and originals else "CATALOG_ONLY",
             "references": refs, "identity": ident})
+    from app.database.models import EcommApiProductEdit
+    media_by_variant = dict(db.execute(select(EcommApiProductEdit.ecomm_id, EcommApiProductEdit.fields["media"]).where(EcommApiProductEdit.ecomm_id.in_(ids))).all())
+    for outcome in result:
+        media = media_by_variant.get(outcome["ecomm_id"]) or []
+        outcome["multimedia"] = {"images": sum(m.get("kind") == "IMAGE" for m in media), "videos": sum(m.get("kind") == "VIDEO" for m in media),
+                                 "resources": [{k: m.get(k) for k in ("kind", "url", "source_url", "alt")} for m in media],
+                                 "rights": "REQUIRES_CURRENT_REGISTRY_VALIDATION", "permissions_granted_by_export": False}
     web_options = None
     for outcome, row in zip(result, rows):
         outcome.update(web_sources_consulted=0, commercial_fields_recovered=0, fields_pending_validation=0)
@@ -100,6 +107,16 @@ def summarize(db, rows):
                 count_scope="VALIDATED_WEB_PROPOSALS", original_response_available=bool(web.get("generated_content")))
             outcome.update(web_sources_consulted=len(set(info["sources_consulted"])), commercial_fields_recovered=len(fields), fields_pending_validation=len(pending), held_claims=held)
             outcome.update(state="CITED_WEB_REVIEW", label=LABELS["CITED_WEB_REVIEW"], references_found=len(web["sources_consulted"]), sources_consulted=len(web["sources_consulted"]), cited_web_fields=sorted(fields), fiche_state="CITED_WEB_CANDIDATE", provider="OPENAI_WEB_SEARCH", web_usage=web["usage"], web_cost=web["cost"], original_archived=False)
+    from app.database.models import ImportJobRecord
+    batch = next((r.get("automation", {}).get("commercial_flow", {}).get("send_batch") for r in rows if r.get("automation", {}).get("commercial_flow", {}).get("send_batch")), {})
+    receipt_ids = [r["id"] for r in batch.get("items", [])][:20]
+    sending = {}
+    if receipt_ids:
+        model = ImportJobRecord
+        for eid, state, target, verified, at in db.execute(select(model.unknown_columns["ecomm_id"].as_string(), model.status,
+                model.unknown_columns["target_product_id"].as_string(), model.unknown_columns["verification"]["state"].as_string(),
+                model.unknown_columns["finished_at"].as_string()).where(model.source == "TN_CONTROLLED", model.id.in_(receipt_ids))):
+            sending[eid] = {"state": verified or state, "receipt_state": state, "target_product_id": target, "verification": verified, "recorded_at": at}
     for outcome, row in zip(result, rows):
         meta = row.get("automation", {})
         native = meta.get("openai_research") or meta.get("openai_diagnostic") or {}
@@ -107,9 +124,22 @@ def summarize(db, rows):
         outcome["openai_tool_calls"] = native.get("usage", {}).get("web_tool_calls", 0) if not meta.get("openai_cache_reused") else 0
         outcome["openai_cache_hits"] = int(bool(meta.get("openai_cache_reused")))
         outcome["synthetic_research"] = native.get("synthetic", False)
-    return {"schema": "KIKI_RESEARCH_DIAGNOSTICS_V1", "total_variants": len(rows), "items": result,
+        flow = meta.get("commercial_flow", {})
+        approval = flow.get("card_approval") or {}
+        send = sending.get(row["ecomm_id"])
+        # Stored acknowledgements are not proof of current validity. The editor
+        # recomputes the fingerprint before approving or sending.
+        outcome.update(researched_at=native.get("researched_at"),
+            approval={"state": "ACKNOWLEDGEMENT_RECORDED" if approval else "PENDING", "current_validity_recomputed_on_review": True,
+                      "workspace_version": approval.get("workspace_version"), "fields": approval.get("fields", [])},
+            sending={"state": (send or {}).get("state", "NOT_REQUESTED" if not receipt_ids else "NO_RECEIPT_FOR_THIS_VARIANT"), "target_product_id": (send or {}).get("target_product_id"), "verification": (send or {}).get("verification"),
+                     "visibility_policy": "HIDDEN_ONLY", "live_verification_performed_by_export": False},
+            editorial={"state": meta.get("editorial", {}).get("state", "NOT_REQUESTED"), "usage": meta.get("editorial", {}).get("usage", {}),
+                       "cost": meta.get("editorial", {}).get("cost", {"usd": None, "kind": "UNKNOWN"})})
+    from .diagnostic_security import redact
+    return redact({"schema": "KIKI_RESEARCH_DIAGNOSTICS_V1", "total_variants": len(rows), "items": result,
         "totals": {key: sum(r[key] for r in result) for key in ("references_found", "accessible_candidates", "documents_recovered", "facts_extracted", "facts_approved", "search_requests", "cache_hits", "openai_response_reserved", "openai_tool_calls", "openai_cache_hits", "web_sources_consulted", "commercial_fields_recovered", "fields_pending_validation")},
-        "effectiveness_validated_with_live_sources": False}
+        "effectiveness_validated_with_live_sources": False, "security": {"private_url_parameters_redacted": True}})
 
 
 def contradictory(facts):

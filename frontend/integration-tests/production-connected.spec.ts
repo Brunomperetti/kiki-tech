@@ -73,7 +73,7 @@ test("vistas de captura y diferencias, calidad, URL, conexiones sin sincronizaci
   // Keep business dashboard simple; quality filters are still available
   // via the existing product table, not a wall of misleading KPIs.
   await expect(page.getByText("Más indicadores comerciales", { exact: true })).toHaveCount(1);
-  await expect(page.getByRole("region", { name: "Calidad del catálogo" })).toBeVisible();
+  await expect(page.locator("#guide-audit")).toBeVisible();
   await page.getByTestId("total").click();
   await page.getByLabel("Filtrar catálogo").selectOption("ean_missing");
   await expect(page).toHaveURL(/filter=ean_missing/);
@@ -139,7 +139,8 @@ test("editor original 18 campos, guardado, recuperación, cinco pestañas e hist
     title,
   );
   const record = await (await page.request.get(root)).json();
-  expect(Object.keys(record.fields)).toHaveLength(18);
+  expect(Object.keys(record.fields).filter(k => k !== "tiendanube")).toHaveLength(18);
+  expect(record.fields.tiendanube).toBeDefined();
   for (const tab of ["Evidencias", "IA", "Canales", "Historial", "Ficha"]) {
     await page.getByRole("tab", { name: tab, exact: true }).click();
     await expect(
@@ -442,9 +443,12 @@ test("lote desde v2: seis Ecomm ID exactos, previsualización, confirmación y t
   const before = await (
     await page.request.get("/api/ecomm-app/workspace/900001")
   ).json();
-  await page
-    .getByRole("button", { name: "Seleccionar esta página", exact: true })
-    .click();
+  // Select the six baseline variants explicitly: the enrichment profile also
+  // contains twenty other products, and advanced operations are collapsed.
+  for (const id of ["900001", "900002", "900003", "900004", "900005", "900006"]) {
+    await page.locator(`[data-ecomm-id="${id}"]`).getByRole("checkbox").check();
+  }
+  await page.locator("#guide-operations > summary").click();
   await expect(page.getByTestId("selected-count")).toHaveText(
     "6 variantes seleccionadas",
   );
@@ -464,12 +468,20 @@ test("lote desde v2: seis Ecomm ID exactos, previsualización, confirmación y t
   // The browser defaults to dismissing dialogs. The operator must explicitly
   // authorize this local review-task batch before the backend may run it.
   page.once("dialog", (dialog) => dialog.accept());
-  await page
-    .getByRole("button", { name: "Confirmar e iniciar lote", exact: true })
-    .click();
-  await expect(page.getByTestId("batch-progress")).toContainText(
-    "Completado: 6",
-  );
+  const confirm = page.getByRole("button", {name: /^Confirmar (e iniciar lote|lote para procesar por pasos)$/});
+  const manual = (await confirm.textContent())!.includes("por pasos");
+  await confirm.click();
+  if (manual) {
+    // Stage4 intentionally disables the historical always-on batch executor.
+    // Exercise the preserved explicit, bounded operator action instead.
+    for (const count of [5, 6]) {
+      const processed = page.waitForResponse(r => r.url().endsWith("/step") && r.request().method() === "POST");
+      await page.getByRole("button", {name: "Procesar siguiente grupo (hasta 5 variantes)", exact: true}).click();
+      expect((await processed).status()).toBe(200);
+      await expect(page.getByTestId("batch-progress")).toContainText(`Completado: ${count}`);
+    }
+  }
+  await expect(page.getByTestId("batch-progress")).toContainText("Completado: 6");
   const after = await (
     await page.request.get("/api/ecomm-app/workspace/900001")
   ).json();
