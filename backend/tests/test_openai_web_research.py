@@ -440,12 +440,20 @@ def test_critical_claims_inside_ordinary_fields_remain_held(key, text):
 
 
 @pytest.mark.parametrize("age_hours", [0, 36])
-def test_revalidate_stored_response_is_audited_idempotent_and_offline(engine, config, monkeypatch, age_hours):
+@pytest.mark.parametrize("has_native", [False, True])
+def test_revalidate_stored_response_is_audited_idempotent_and_offline(engine, config, monkeypatch, age_hours, has_native):
     with Session(engine) as db:
         flow, job = new_flow(db)
         raw = response()
-        raw["output"][1]["content"][0]["annotations"] = []
+        # The old validator rejected native citations when source URLs differed
+        # by UTM. Replay must retain the annotation scoped only to title.
+        raw["output"][1]["content"][0]["annotations"] = raw["output"][1]["content"][0]["annotations"][:1] if has_native else []
+        for source_url in raw["output"][0]["action"]["sources"]:
+            source_url["url"] += "?utm_source=openai"
         trace = web.diagnostic_trace(raw)
+        if has_native:
+            assert len(trace["native_annotations"]) == 1
+            trace["native_annotations"][0].pop("type", None)
         rows = deepcopy(db.get(SourceIntakeJob, job["id"]).items)
         source = 'OAIWEB:synthetic-stored'
         original = {"state": "FAILED", "failure": {"code": "OPENAI_NO_NATIVE_CITATIONS"}, "model": "gpt-4.1-mini", "job_id": job["id"], "ecomm_id": IDENT, "identity": rows[0]["expected_identity_v2"], "provider_response_id": raw["id"], "provider_trace": trace, "usage_reported": web.reported_usage(raw), "finished_at": (now() - timedelta(hours=age_hours)).isoformat(), "reservation": {"tool_calls_reserved": 4}, "cost": {"usd": None, "kind": "UNKNOWN"}}
@@ -460,7 +468,14 @@ def test_revalidate_stored_response_is_audited_idempotent_and_offline(engine, co
             workflow.revalidate_stored(flow, job["id"], IDENT, revision - 1)
         db.rollback()
         report = workflow.revalidate_stored(flow, job["id"], IDENT, revision)
-        assert report["items"][0]["automation"]["openai_research"]["fields"]
+        research = report["items"][0]["automation"]["openai_research"]
+        assert research["fields"]
+        if has_native:
+            assert research["citation_kind"] == "NATIVE_URL_CITATION"
+            assert set(research["fields"]) == {"title"}
+            assert {f["field"] for f in research["held_fields"]} == {"description", "seo_title"}
+        else:
+            assert research["citation_kind"] == "SEARCH_SOURCE_REFERENCE"
         first_revision = flow.job(job["id"]).revision
         again = workflow.revalidate_stored(flow, job["id"], IDENT, revision)
         assert again["revision"] == first_revision
@@ -476,7 +491,7 @@ def test_revalidate_stored_response_is_audited_idempotent_and_offline(engine, co
         assert preview["web_research"]["fresh"] is (age_hours == 0)
         if age_hours:
             assert not preview["web_proposals"]
-            assert preview["web_research"]["field_references"]["description"]["value"]
+            assert preview["web_research"]["field_references"]["title" if has_native else "description"]["value"]
         assert workflow.pilot(db)["max_items"] == 1
 
 

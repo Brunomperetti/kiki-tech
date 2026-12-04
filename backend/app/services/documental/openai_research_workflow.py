@@ -317,10 +317,13 @@ def revalidate_stored(flow, job_id, eid, expected_revision):
         if call["action"] != "search" and len(urls) == 1:
             action["url"] = urls[0]
         calls.append({"type": "web_search_call", "status": call["status"], "action": action})
+    # Historical diagnostic traces retained only URL citations, but omitted
+    # their type. Restore it so replay cannot downgrade native field scoping.
+    annotations = [{**a, "type": "url_citation"} for a in trace.get("native_annotations", []) if isinstance(a, dict)]
     metered = receipt.get("usage_reported") or {}
     raw = {"id": receipt["provider_response_id"], "status": "completed", "model": receipt["model"],
            "usage": {**metered, "input_tokens_details": {"cached_tokens": metered.get("cached_input_tokens")}},
-           "output": [*calls, {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": texts[0], "annotations": trace.get("native_annotations", [])}]}]}
+           "output": [*calls, {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": texts[0], "annotations": annotations}]}]}
     event = {"policy": web.CITATION_POLICY, "input_digest": input_digest, "key": key, "at": now().isoformat(), "by": str(flow.session.id), "network_requests": 0, "new_paid_requests": 0, "envelope_origin": "DERIVED_FROM_STORED_PROVIDER_TRACE"}
     rows = deepcopy(job.items)
     target = next(r for r in rows if r["ecomm_id"] == eid)
