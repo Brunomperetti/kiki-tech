@@ -194,6 +194,13 @@ def test_cache_consuming_batch_cannot_offer_or_replay_original_batch_receipt(eng
         assert not before_consumer["web_research"]["stored_response_reprocess_available"]
         assert before_consumer["web_proposals"]  # Reuse still supports ordinary human review.
         assert not before_consumer["approved"]
+        # Interrupted-process recovery must not erase cache provenance and
+        # re-expose the action for the original job's receipt.
+        recovered_row = deepcopy(db.get(SourceIntakeJob, second["id"]).items[0])
+        workflow.recover_row(db, recovered_row)
+        assert recovered_row["state"] == "ALREADY_PRESENT"
+        assert recovered_row["automation"]["openai_cache_reused"]
+        assert not workflow.proposals(recovered_row, original["identity"])[1]["stored_response_reprocess_available"]
         with pytest.raises(ValueError, match="no pertenece"):
             workflow.revalidate_stored(consumer, second["id"], IDENT, cached["revision"])
         db.rollback()

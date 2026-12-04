@@ -118,6 +118,7 @@ def _recover_editorial(flow, row):
 
 
 def _attach(row, record, result, *, reused=False, offline=False):
+    reused = reused or row.get("automation", {}).get("openai_cache_reused", False)
     row["automation"].update(openai_attempt=record, openai_research=deepcopy(result), openai_cache_reused=reused, phase="HUMAN_FIELD_REVIEW")
     row.update(state="ALREADY_PRESENT", document_id=None, error=None, claim_token=None, claim_until=None, next_action="REVIEW_CITED_WEB_CANDIDATES")
     if not result["fields"]:
