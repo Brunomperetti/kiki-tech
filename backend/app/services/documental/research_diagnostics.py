@@ -64,9 +64,24 @@ def summarize(db, rows):
             "warnings": list(dict.fromkeys(w for r in refs for w in r.get("identity_warnings", []))),
             "fiche_state": "DOCUMENTARY_PROPOSAL" if useful and originals else "CATALOG_ONLY",
             "references": refs, "identity": ident})
+    web_options = None
     for outcome, row in zip(result, rows):
+        outcome.update(web_sources_consulted=0, commercial_fields_recovered=0, fields_pending_validation=0)
         web = row.get("automation", {}).get("openai_research")
         if web:
+            from .openai_research_workflow import proposals
+            from .commercial_claims import taxonomy_candidates
+            from app.services.tiendanube_product_fields import option_snapshot
+            from app.core.config import get_settings
+            fields, info = proposals(row, row["expected_identity_v2"])
+            if web_options is None:
+                try:
+                    web_options = option_snapshot(db, str(get_settings().tiendanube_store_id))
+                except ValueError:
+                    web_options = {"categories": []}
+            taxonomy_candidates(fields, info, web_options)
+            pending = {r["field"] for r in [*info.get("held_fields", []), *info.get("held_claims", [])]}
+            outcome.update(web_sources_consulted=len(set(info["sources_consulted"])), commercial_fields_recovered=len(fields), fields_pending_validation=len(pending), held_claims=info.get("held_claims", []))
             outcome.update(state="CITED_WEB_REVIEW", label=LABELS["CITED_WEB_REVIEW"], references_found=len(web["sources_consulted"]), sources_consulted=len(web["sources_consulted"]), cited_web_fields=list(web["fields"]), fiche_state="CITED_WEB_CANDIDATE", provider="OPENAI_WEB_SEARCH", web_usage=web["usage"], web_cost=web["cost"], original_archived=False)
     for outcome, row in zip(result, rows):
         meta = row.get("automation", {})
@@ -76,7 +91,7 @@ def summarize(db, rows):
         outcome["openai_cache_hits"] = int(bool(meta.get("openai_cache_reused")))
         outcome["synthetic_research"] = native.get("synthetic", False)
     return {"schema": "KIKI_RESEARCH_DIAGNOSTICS_V1", "total_variants": len(rows), "items": result,
-        "totals": {key: sum(r[key] for r in result) for key in ("references_found", "accessible_candidates", "documents_recovered", "facts_extracted", "facts_approved", "search_requests", "cache_hits", "openai_response_reserved", "openai_tool_calls", "openai_cache_hits")},
+        "totals": {key: sum(r[key] for r in result) for key in ("references_found", "accessible_candidates", "documents_recovered", "facts_extracted", "facts_approved", "search_requests", "cache_hits", "openai_response_reserved", "openai_tool_calls", "openai_cache_hits", "web_sources_consulted", "commercial_fields_recovered", "fields_pending_validation")},
         "effectiveness_validated_with_live_sources": False}
 
 

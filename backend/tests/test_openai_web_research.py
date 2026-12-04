@@ -538,3 +538,50 @@ def test_cached_web_result_cannot_bypass_current_critical_claim_guards(engine, c
         preview = cards(flow, job["id"])["items"][0]
         assert not any(i.endswith(":description") for i in preview["web_field_ids"])
         assert any(f["field"] == "description" for f in preview["web_research"]["held_fields"])
+
+
+def test_partial_claims_diagnostics_save_audit_and_recovery(engine, config):
+    with Session(engine) as db:
+        flow, job = new_flow(db)
+        def client(identity, cfg):
+            raw = response(identity, fields={"description": {"text": "Semillas para ensaladas y sopas. Ayuda a las articulaciones. Presentación de 250 g.", "citations": [URL]}})
+            raw["output"][0]["action"]["sources"].extend({"url": f"https://specialist.example.org/test-source-{n}"} for n in range(10))
+            return raw
+        execute(flow, job, client)
+        before = cards(flow, job["id"])["items"][0]
+        candidate = before["changes"]["description"]
+        assert "articulaciones" not in candidate["value"] and "Semillas para ensaladas" in candidate["value"]
+        assert len(candidate["fragments"]) == 2
+        for key in ("short_description", "seo_description"):
+            assert not before["fields"].get(key) or before["fields"][key] != before["fields"].get("short_title")
+        assert len(before["web_research"]["held_claims"]) == 1
+        totals = flow.detail(job["id"])["research_diagnostics"]["totals"]
+        assert totals["documents_recovered"] == totals["facts_extracted"] == 0
+        assert totals["web_sources_consulted"] == 12
+        assert totals["commercial_fields_recovered"] == totals["fields_pending_validation"] == 1
+        decision = {"ecomm_id": IDENT, "expected_fingerprint": before["fingerprint"], "fields": {"description": candidate["value"]}, "reason": "SYNTHETIC human review of ordinary fragments, health statement remains pending."}
+        report = approve(flow, job["id"], [decision])
+        assert report["items"][0]["state"] == "SAVED_DRAFT"
+        current = EcommApiProductWorkspace(db).get(IDENT)
+        assert "articulaciones" not in current["fields"]["description"]
+        stored = db.get(SourceIntakeJob, job["id"])
+        approval = stored.items[0]["automation"]["commercial_flow"]["card_approval"]
+        assert approval["web_field_decisions"]["description"]["fragments"] == candidate["fragments"]
+        assert approval["web_field_decisions"]["description"]["content_policy"] == web.claims.POLICY
+        assert not any(f["state"] == "APPROVED" for f in db.get(Dossier, IDENT).facts)
+
+
+def test_cache_reuses_previously_whole_field_rejection_without_new_consumption(engine, config, monkeypatch):
+    with Session(engine) as db:
+        raw = response(fields={"description": {"text": "Semillas para ensaladas. Ayuda a las articulaciones. Envase de 250 g.", "citations": [URL]}})
+        result = valid(raw)
+        result.pop("content_policy")
+        result["fields"] = {}
+        original_time = result["researched_at"]
+        db.add(CatalogSnapshot(source="OAIWEB:synthetic-old-critical-filter", payload=[{"cache_key": "synthetic-key", "state": "COMPLETED", "result": result, "identity": IDENTITY}]))
+        db.commit()
+        monkeypatch.setattr(web, "call", lambda *_: pytest.fail("No paid call permitted"))
+        source, recovered = workflow.cached(db, "synthetic-key", 24)
+        assert source == "OAIWEB:synthetic-old-critical-filter"
+        assert recovered["fields"]["description"]["value"] == "Semillas para ensaladas. Envase de 250 g."
+        assert recovered["researched_at"] == original_time

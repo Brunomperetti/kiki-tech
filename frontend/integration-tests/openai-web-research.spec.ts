@@ -46,16 +46,27 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
   await expect(research).toContainText("ingredients");
   if (mode === "source-reference") {
     await expect(research).toContainText("sin anotación nativa");
+    await expect(research.getByTestId("web-research-coverage")).toContainText("12 fuentes web consultadas");
+    await research.getByTestId("held-web-claims").locator(":scope > summary").click();
+    await expect(research.getByTestId("held-web-claims")).toContainText("Ayuda a las articulaciones");
+    await expect(research.getByTestId("held-web-claims")).toContainText("Declaración vigente de alérgenos");
     await expect(research).toContainText("La coincidencia de URL no prueba");
     await research.getByText("Referencias contrastadas por campo", { exact: true }).click();
     await expect(research).toContainText("utm_source=openai");
   }
   await expect(research).toContainText("2000 tokens de entrada");
-  await expect(research.getByRole("link")).toHaveCount(1);
+  await expect(research.getByRole("link")).toHaveCount(mode === "native" ? 1 : 12);
   const description = card.getByRole("textbox", { name: `Descripción ${id}`, exact: true });
   await expect(description).toHaveValue(/Semillas de ensayo/);
+  if (mode === "source-reference") {
+    await expect(description).not.toHaveValue(/articulaciones|maní/);
+    await expect(description).toHaveValue(/Envase individual identificado/);
+    const diagnostics = flow.getByTestId("research-diagnostics");
+    await expect(diagnostics.locator(":scope > summary")).toContainText("12 fuentes web");
+    await expect(diagnostics.locator(":scope > summary")).toContainText("campos comerciales recuperados");
+  }
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", await page.evaluate(() => document.body.clientWidth));
-  await card.screenshot({ path: mode === "native" ? `artifacts/openai-research-${info.project.name}.png` : `artifacts/openai-citation-fix-${info.project.name}.png` });
+  await card.screenshot({ path: mode === "native" ? `artifacts/openai-research-${info.project.name}.png` : `artifacts/commercial-quality-${info.project.name}.png` });
   await card.getByRole("button", { name: "Aprobar ficha", exact: true }).click();
   await expect(card).toContainText(/Aprobada y guardada|Revisada · se conservaron los valores/);
   const saved = await (await page.request.get(`/api/ecomm-app/workspace/${id}`, { headers: { "X-Kiki-UI": "v2" } })).json();

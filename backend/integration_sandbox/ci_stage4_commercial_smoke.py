@@ -664,6 +664,46 @@ class Stage4Commercial(unittest.TestCase):
             self.assertEqual(registry(db)[1][0]["version"], 1)
             self.no_editor_writes(db)
 
+    def test_commercial_fragments_persist_with_citations_and_pending_health_pg18(self):
+        import json
+        from unittest.mock import patch
+        from sqlalchemy.orm import Session
+        from app.services.documental import openai_research_workflow as workflow
+        from app.services.commercial_flow import CommercialFlow
+        from app.services.commercial_cards import cards, approve
+        from app.services.documental.source_intake_storage import SourceIntakeJob
+        from app.services.ecomm_api_product_workspace_service import EcommApiProductWorkspace
+        from integration_sandbox.enrichment_fixtures import synthetic_web_response
+        actor = SimpleNamespace(id=83)
+        config = self.settings.model_copy(update={"kiki_ai_enabled": True, "kiki_ai_api_key": "SYNTHETIC-NOT-A-CREDENTIAL", "kiki_openai_research_enabled": True})
+        def client(identity, _):
+            raw = synthetic_web_response(identity)
+            content = raw["output"][1]["content"][0]
+            body = json.loads(content["text"])
+            body["fields"]["description"]["text"] += " Ayuda a las articulaciones. Envase individual de 250 g."
+            content.update(text=json.dumps(body, ensure_ascii=False), annotations=[])
+            return raw
+        with patch.object(workflow, "get_settings", lambda: config):
+            with Session(self.engine) as db:
+                flow = CommercialFlow(db, actor)
+                job = flow.create(str(uuid4()), [self.ids[0]], background=False, simple=True, research_provider="OPENAI_WEB_SEARCH")
+                workflow.step(flow.service, job["id"], job["revision"], client=client)
+                preview = cards(flow, job["id"])["items"][0]
+                candidate = preview["changes"]["description"]
+                self.assertNotIn("articulaciones", candidate["value"])
+                self.assertEqual(len(candidate["fragments"]), 3)
+                self.assertTrue(preview["web_research"]["held_claims"])
+                decision = {"ecomm_id": self.ids[0], "expected_fingerprint": preview["fingerprint"], "fields": {"description": candidate["value"]}, "reason": "SYNTHETIC human review of exact sourced fragments; no health approval."}
+                result = approve(flow, job["id"], [decision])
+                self.assertEqual(result["items"][0]["state"], "SAVED_DRAFT")
+            with Session(self.engine) as db:
+                saved = EcommApiProductWorkspace(db).get(self.ids[0])
+                self.assertEqual(saved["fields"]["description"], candidate["value"])
+                stored = db.get(SourceIntakeJob, job["id"])
+                audit = stored.items[0]["automation"]["commercial_flow"]["card_approval"]["web_field_decisions"]["description"]
+                self.assertEqual(audit["fragments"], candidate["fragments"])
+                self.assertFalse(audit["verified_documentary_fact"])
+
     def test_openai_cited_candidates_persist_without_originals_and_editor_cas_pg18(self):
         from unittest.mock import patch
         from sqlalchemy import select, func

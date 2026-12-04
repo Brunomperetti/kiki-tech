@@ -117,6 +117,12 @@ def install_web_research(config):
             raise ValueError("Only two exact synthetic OpenAI variants are available offline")
         result = synthetic_web_response(identity)
         if identity["ecomm_id"] in {"9104009", "9104010"}:
+            import json
+            data = json.loads(result["output"][1]["content"][0]["text"])
+            data["fields"]["description"]["text"] += " Ayuda a las articulaciones. Envase individual identificado en la referencia."
+            data["technical_candidates"] = {"allergens": {"text": "Puede contener trazas de maní.", "citations": data["fields"]["description"]["citations"]}}
+            result["output"][1]["content"][0]["text"] = json.dumps(data, ensure_ascii=False)
+            result["output"][0]["action"]["sources"].extend({"type": "url", "url": f"https://specialist.example.org/synthetic-source-{n}"} for n in range(1, 12))
             result["output"][1]["content"][0]["annotations"] = []
             text = result["output"][1]["content"][0]["text"]
             result["output"][1]["content"][0]["text"] = "```json\n" + text + "\n```"
