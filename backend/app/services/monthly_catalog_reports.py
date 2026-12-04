@@ -255,6 +255,14 @@ DEFAULT_REVIEW_POLICY = {
     "soon_days": 7,
 }
 TASK_LABELS = {
+    "CATALOG_MEDIA_CHANGED": "Revisar recursos multimedia nuevos o modificados de la captura",
+    "CONTRADICTIONS_REVIEW": "Resolver información contradictoria entre documentos",
+    "EAN_REVIEW": "Revisar EAN ausente, repetido o no elegible para investigación",
+    "CATEGORY_REVIEW": "Seleccionar categorías reales de la tienda",
+    "SEO_REVIEW": "Completar título, descripción SEO y tags",
+    "IMAGE_REVIEW": "Seleccionar una imagen con permiso vigente",
+    "IDENTITY_REVIEW": "Resolver la identidad de la variante antes de actualizar",
+    "APPROVAL_REVIEW": "Revisar y aprobar la ficha antes de preparar el canal",
     "NEW_PRODUCT": "Producto incorporado después del último informe",
     "UNREVIEWED_PRODUCT": "Producto sin revisión general registrada",
     "INCOMPLETE_FICHE": "Completar la ficha comercial",
@@ -418,6 +426,9 @@ def preview_periodic_review(db, *, page=1, limit=20, _collect_all=False):
             per_variant[variant].append(when)
     signals = defaultdict(set)
     for ident, facts in db.execute(select(Dossier.ecomm_id, Dossier.facts)):
+        from app.services.documental.research_diagnostics import contradictory
+        if contradictory([f for f in facts or [] if isinstance(f, dict) and f.get("state") not in {"REJECTED", "REVOKED", "STALE"}]):
+            signals[ident].add("CONTRADICTIONS_REVIEW")
         for fact in facts or []:
             if not isinstance(fact, dict):
                 continue
@@ -437,10 +448,16 @@ def preview_periodic_review(db, *, page=1, limit=20, _collect_all=False):
                 signals[row["ecomm_id"]].add("MEDIA_PERMISSION_REVIEW")
         ident = row["ecomm_id"]
         reasons = set(signals[ident])
+        gap_reasons = {"BARCODE_RESEARCH_NOT_ELIGIBLE": "EAN_REVIEW", "TAXONOMY_MISSING": "CATEGORY_REVIEW",
+                       "SEO_MISSING": "SEO_REVIEW", "IMAGE_MISSING": "IMAGE_REVIEW", "IDENTITY_CONFLICT": "IDENTITY_REVIEW",
+                       "READY_WITHOUT_VERIFIED_DOCUMENTAL_GATE": "APPROVAL_REVIEW"}
+        reasons.update(gap_reasons[g] for g in row.get("gaps", []) if g in gap_reasons)
         if not latest:
             reasons.add("UNREVIEWED_PRODUCT")
         elif ident not in baseline_ids:
             reasons.add("NEW_PRODUCT")
+        if row.get("editorial_status") != "READY_FOR_CHANNELS":
+            reasons.add("APPROVAL_REVIEW")
         if not row["fields_complete"]:
             reasons.add("INCOMPLETE_FICHE")
         if row["monthly_review_due"]:
@@ -490,6 +507,8 @@ def _commercial_review_signals(db, signals):
         if current and (identity_pin(previous) != identity_pin(current)
                         or previous.get("stock_at_capture") != current.get("stock_at_capture")):
             signals[eid].add("MASTER_VARIANT_CHANGED")
+        if current and previous.get("catalog_media", []) != current.get("catalog_media", []):
+            signals[eid].add("CATALOG_MEDIA_CHANGED")
     store = str(getattr(get_settings(), "tiendanube_store_id", ""))
     if not store:
         return
