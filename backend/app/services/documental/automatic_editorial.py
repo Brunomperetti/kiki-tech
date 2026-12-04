@@ -37,6 +37,7 @@ def context(service, row, config):
     except ValueError:
         options = {'categories': [], 'captured_at': None}
     fields = deepcopy(result['fields'])
+    claims.filter_candidates(fields, deepcopy(result.get("held_claims", [])))
     refs = {'held_fields': [], 'field_references': {k: {} for k in fields}}
     claims.taxonomy_candidates(fields, refs, options)
     # A classification proposal is editorial, not a manufacturer fact. Reuse
@@ -94,6 +95,8 @@ def validate(generated, ctx, identity):
         try:
             checked = evidence_ai.validate_candidates({key: {'text': field['value'], 'evidence_ids': field.get('input_candidate_ids', field['evidence_ids'])}}, ctx['candidates'])[key]
             value = checked['value']
+            if key == 'seo_keywords' and value != field['value']:
+                held.append({'field': key, 'reason': 'Se conservaron sólo los tags individuales respaldados; revisar términos descartados', 'partial': True})
             sources = [by_id[i] for i in checked['evidence_ids']]
             # A bag of words cannot establish the scope of a negation.
             # Preserve the entire negative proposition verbatim (except

@@ -60,6 +60,9 @@ def matching_references(source, results):
     for candidate in results[:10]:
         if not isinstance(candidate, dict) or candidate.get("identity_blockers"):
             continue
+        from .openai_response_contract import excluded_source
+        if excluded_source(candidate.get("url", "")):
+            continue
         host = host_of(candidate.get("url", ""))
         title = re.split(r"\s[-–—|]\s", candidate.get("title") or "", maxsplit=1)[0]
         words = tokens(title)

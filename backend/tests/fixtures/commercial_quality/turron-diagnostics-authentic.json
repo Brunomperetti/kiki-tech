@@ -1,0 +1,216 @@
+{
+  "schema": "KIKI_RESEARCH_DIAGNOSTICS_V1",
+  "total_variants": 1,
+  "items": [
+    {
+      "ecomm_id": "6708540",
+      "state": "CITED_WEB_REVIEW",
+      "label": "Propuesta web citada para revisar",
+      "references_found": 12,
+      "accessible_candidates": 0,
+      "sources_consulted": 12,
+      "documents_recovered": 0,
+      "originals": [],
+      "facts_extracted": 0,
+      "documentary_fields": [],
+      "facts_approved": 0,
+      "search_requests": 0,
+      "cache_hits": 0,
+      "provider_usage": [],
+      "monetary_cost": null,
+      "failure_code": null,
+      "identity_assigned_automatically": false,
+      "domains": [],
+      "warnings": [],
+      "fiche_state": "CITED_WEB_CANDIDATE",
+      "references": [],
+      "identity": {
+        "ecomm_id": "6708540",
+        "sku": "4149",
+        "product_name": "Turrón De Alicante Español El Antiguo X 150 Grs",
+        "variant_description": "Turrón De Alicante Español El Antiguo X 150 Grs",
+        "gtin": "8410771100649",
+        "barcode": "8410771100649",
+        "gtin_raw": null,
+        "is_combo": false,
+        "parent_is_combo": false,
+        "identity_blockers": [],
+        "parent_code": "4149_m",
+        "brand": null,
+        "manufacturer": null
+      },
+      "web_sources_consulted": 12,
+      "commercial_fields_recovered": 7,
+      "fields_pending_validation": 14,
+      "held_claims": [
+        {
+          "field": "ingredients",
+          "text": "Almendra repelada y tostada, azúcar, miel, oblea, clara de huevo deshidratada. Contiene almendra y huevo. Puede contener maní y nuez pecán.",
+          "code": "COMPOSITION",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "references_matched": true,
+          "reason": "Dato técnico pendiente; no se incorpora a la ficha",
+          "required_evidence": "Composición específica del fabricante para esta variante",
+          "verified": false,
+          "approvable_as_web_content": false
+        },
+        {
+          "field": "allergens",
+          "text": "Almendra, huevo. Puede contener trazas de maní y nuez pecán.",
+          "code": "ALLERGENS",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "references_matched": true,
+          "reason": "Dato técnico pendiente; no se incorpora a la ficha",
+          "required_evidence": "Declaración vigente de alérgenos para esta variante",
+          "verified": false,
+          "approvable_as_web_content": false
+        },
+        {
+          "field": "nutrition",
+          "text": "Porción de 50g (1/3 fracción): Valor energético: 280 kcal=1176 kj (14% VD); Carbohidratos: 25 g (8% VD); Azúcares Totales: 19g; Azúcares Añadidos: 13g; Proteínas: 8 g (11% VD); Grasas Totales: 16 g (29% VD); Grasas Saturadas: 1,5 g (7% VD); Grasas Trans: 0g; Fibra Alimentaria: 3 g (12% VD); Sodio: 10 mg (0% VD).",
+          "code": "NUTRITION",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "references_matched": true,
+          "reason": "Dato técnico pendiente; no se incorpora a la ficha",
+          "required_evidence": "Tabla o información nutricional específica y vigente",
+          "verified": false,
+          "approvable_as_web_content": false
+        },
+        {
+          "field": "certifications",
+          "text": "Libre de gluten, con certificación de origen.",
+          "code": "CERTIFICATION",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "references_matched": true,
+          "reason": "Dato técnico pendiente; no se incorpora a la ficha",
+          "required_evidence": "Certificado vigente y alcance del producto",
+          "verified": false,
+          "approvable_as_web_content": false
+        },
+        {
+          "field": "dosage",
+          "text": "No aplica.",
+          "code": "DOSAGE",
+          "citations": [],
+          "references_matched": false,
+          "reason": "Dato técnico pendiente; no se incorpora a la ficha",
+          "required_evidence": "Instrucciones de uso y dosis oficiales para esta presentación",
+          "verified": false,
+          "approvable_as_web_content": false
+        },
+        {
+          "field": "health",
+          "text": "No se han encontrado beneficios sanitarios específicos en las fuentes consultadas.",
+          "code": "HEALTH",
+          "citations": [],
+          "references_matched": false,
+          "reason": "Dato técnico pendiente; no se incorpora a la ficha",
+          "required_evidence": "Respaldo específico de la afirmación sanitaria y revisión humana",
+          "verified": false,
+          "approvable_as_web_content": false
+        },
+        {
+          "field": "characteristics",
+          "text": "Turrón duro de Alicante con 60% de almendra, elaborado con almendras seleccionadas y tostadas, miel de abeja de alta calidad y clara de huevo.",
+          "code": "COMPOSITION",
+          "reason": "Afirmación candidata que requiere evidencia reforzada",
+          "required_evidence": "Composición específica del fabricante para esta variante",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false,
+          "approvable_as_web_content": false
+        },
+        {
+          "field": "details",
+          "text": "Es un producto libre de gluten, apto para personas con intolerancias alimentarias.",
+          "code": "ALLERGENS",
+          "reason": "Afirmación candidata que requiere evidencia reforzada",
+          "required_evidence": "Declaración vigente de alérgenos para esta variante",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false,
+          "approvable_as_web_content": false
+        },
+        {
+          "field": "seo_description",
+          "text": "Producto libre de gluten.",
+          "code": "ALLERGENS",
+          "reason": "Afirmación candidata que requiere evidencia reforzada",
+          "required_evidence": "Declaración vigente de alérgenos para esta variante",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false,
+          "approvable_as_web_content": false
+        },
+        {
+          "field": "seo_keywords",
+          "text": "Turrón de Alicante, El Antiguo, 150 gramos, dulce tradicional español, navidad, libre de gluten",
+          "code": "ALLERGENS",
+          "reason": "Afirmación candidata que requiere evidencia reforzada",
+          "required_evidence": "Declaración vigente de alérgenos para esta variante",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false,
+          "approvable_as_web_content": false
+        }
+      ],
+      "cited_web_fields": [
+        "details",
+        "description",
+        "presentation",
+        "seo_description",
+        "seo_title",
+        "short_description",
+        "short_title",
+        "title"
+      ],
+      "provider": "OPENAI_WEB_SEARCH",
+      "web_usage": {
+        "input_tokens": 10165,
+        "output_tokens": 1437,
+        "total_tokens": 11602,
+        "cached_input_tokens": 0,
+        "web_tool_calls": 1,
+        "search_calls": 1
+      },
+      "web_cost": {
+        "usd": null,
+        "kind": "UNKNOWN",
+        "reason": "Tarifas vigentes no verificadas/configuradas; conservar consumo real, consultar facturación del proveedor"
+      },
+      "original_archived": false,
+      "openai_response_reserved": 0,
+      "openai_tool_calls": 0,
+      "openai_cache_hits": 1,
+      "synthetic_research": false
+    }
+  ],
+  "totals": {
+    "references_found": 12,
+    "accessible_candidates": 0,
+    "documents_recovered": 0,
+    "facts_extracted": 0,
+    "facts_approved": 0,
+    "search_requests": 0,
+    "cache_hits": 0,
+    "openai_response_reserved": 0,
+    "openai_tool_calls": 0,
+    "openai_cache_hits": 1,
+    "web_sources_consulted": 12,
+    "commercial_fields_recovered": 7,
+    "fields_pending_validation": 14
+  },
+  "effectiveness_validated_with_live_sources": false
+}

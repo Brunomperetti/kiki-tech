@@ -7,10 +7,10 @@ This classifies risk, not factual correctness or manufacturer/rights status.
 import re
 import unicodedata
 
-POLICY = "commercial-claims-v2"
+POLICY = "commercial-claims-v3"
 RULES = (
     ("UNCERTAIN", r"no hay evidencia|no (?:fue|est[aá]) verificad|sin respaldo|sin declarar|datos pendientes"),
-    ("COMPOSITION", r"\b(?:ingredientes?|composici[oó]n|f[oó]rmula)\b|\b(?:elaborad[oa]|formulad[oa])\s+con\b|\ba base de\b|\bcontiene\s+(?!\d+(?:[.,]\d+)?\s*(?:unidades?|envases?|sobres?|c[aá]psulas?|comprimidos?|g|kg|ml|litros?)\s*[.!?]?\s*$)"),
+    ("COMPOSITION", r"(?:\d+(?:[.,]\d+)?\s*%|\b\w+(?:\s+y\s+\w+)?\s+por ciento\b)|\b(?:ingredientes?|composici[oó]n|f[oó]rmula)\b|\b(?:elaborad[oa]|formulad[oa])\s+con\b|\ba base de\b|\bcontiene\s+(?!\d+(?:[.,]\d+)?\s*(?:unidades?|envases?|sobres?|c[aá]psulas?|comprimidos?|g|kg|ml|litros?)\s*[.!?]?\s*$)"),
     ("ALLERGENS", r"al[eé]rgen|\btrazas de\b|\bpuede contener\b|sin\s+(?:gluten|tacc|lactosa|soja|soya|man[ií]|huevo|leche|trigo|frutos secos)|libre de\s+(?:gluten|tacc|lactosa|soja|soya|man[ií]|huevo|leche|trigo|frutos secos)|gluten.?free|cel[ií]ac"),
     ("NUTRITION", r"\b(?:kcal|calor[ií]as|prote[ií]nas?|carbohidratos?|sodio|grasas|fibra|vitaminas?|minerales?)\b|\b(?:sin|bajo en|fuente de|rico en)\s+az[uú]car|\b(?:valor|informaci[oó]n|tabla|aporte)\s+nutricional"),
     ("CERTIFICATION", r"certifica|\b(?:org[aá]nic[oa]s?|vegan[oa]s?|kosher|halal)\b"),
@@ -40,6 +40,8 @@ def split(text, field):
     # Decimal numbers are not sentence boundaries. Commas and conjunctions
     # stay intact to preserve scope/negation/dependencies.
     boundary = r"(?:\r?\n)+|\s*;\s*|(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÑ¿¡])"
+    if field == "seo_keywords":
+        boundary += r"|,\s*(?!\d)|(?<!\d),\s*"
     if field in {"title", "short_title", "seo_title", "seo_keywords"}:
         boundary += r"|\s+[·|]\s+"
     return [p.strip() for p in re.split(boundary, text) if p.strip()]
@@ -58,8 +60,8 @@ def separate(text, field, citations):
                          "verified": False, "approvable_as_web_content": False})
         else:
             safe.append({"text": part, "citations": list(citations), "verified": False})
-    delimiter = " · " if field in {"title", "short_title", "seo_title", "seo_keywords"} else "\n"
-    if not held:
+    delimiter = ", " if field == "seo_keywords" else " · " if field in {"title", "short_title", "seo_title", "seo_keywords"} else "\n"
+    if not held and field != "seo_keywords":
         return re.sub(r"cite.*?", "", text).strip(), safe, held
     if field in {"description", "short_description", "seo_description"}:
         delimiter = " "
@@ -107,3 +109,46 @@ def taxonomy_candidates(fields, info, options):
             fields.pop(field)
             info["field_references"].pop(field, None)
             info["held_fields"].append({"field": field, "text": candidate["value"], "code": "TAXONOMY_REVIEW", "reason": "Sin coincidencia única de categoría y jerarquía en una captura vigente de Tiendanube; elegir clasificación real"})
+
+
+
+def filter_candidates(fields, held_claims):
+    """Final projection for every web proposal/fallback; immutable saved fiche."""
+    for field in list(fields):
+        candidate = fields[field]
+        if not isinstance(candidate.get("value"), str):
+            continue
+        value, fragments, held = separate(candidate["value"], field, candidate.get("citations", []))
+        # A retained technical ingredient cannot migrate into ordinary copy by
+        # removing its heading or rearranging its descriptive content words.
+        anchors = []
+        stop = {"de", "del", "la", "el", "y", "con", "sin", "contiene", "puede"}
+        for claim in held_claims:
+            if claim.get("field") != "ingredients" or claim.get("code") != "COMPOSITION":
+                continue
+            for item in re.split(r"[,;.]", claim.get("text", "")):
+                words = set(key(item).split()) - stop
+                if len(words) >= 3:
+                    anchors.append(words)
+        kept = []
+        anchor_blocked = False
+        for fragment in fragments:
+            words = set(key(fragment["text"]).split())
+            if any(anchor <= words for anchor in anchors):
+                anchor_blocked = True
+                held.append({"field": field, "text": fragment["text"], "code": "COMPOSITION", "reason": "Reutiliza composición técnica retenida en otro campo", "required_evidence": REQUIRED["COMPOSITION"], "citations": fragment["citations"], "verified": False, "approvable_as_web_content": False})
+            elif anchor_blocked and re.match(r"(?:por eso|por ello|por lo tanto|gracias a (?:eso|ello)|estos beneficios|este efecto|esta propiedad|esto permite)\b", fragment["text"], re.I):
+                held.append({"field": field, "text": fragment["text"], "code": "UNCERTAIN", "reason": "Depende de una afirmación técnica retenida", "required_evidence": REQUIRED["UNCERTAIN"], "citations": fragment["citations"], "verified": False, "approvable_as_web_content": False})
+            else:
+                kept.append(fragment)
+        held_claims.extend(held)
+        if not kept:
+            fields.pop(field)
+        elif held:
+            value = (", " if field == "seo_keywords" else "\n").join(f["text"] for f in kept)
+            candidate.update(value=value, clauses=[f["text"] for f in kept], fragments=kept)
+
+
+
+def no_applicable(text):
+    return key(text).strip() in {"no aplica", "no aplicable", "not applicable", "n a"}

@@ -262,3 +262,8 @@
 
 .commercial-web-research { min-width: 0; overflow-wrap: anywhere; }
 .commercial-web-research a { word-break: break-word; }
+
+/* The batch-access tools share the grid; a single card must span its full row. */
+.commercial-card-grid-single > .commercial-card { grid-column: 1 / -1; }
+.commercial-card-fields .commercial-edit-field:has(textarea[aria-label^="Descripción"]),
+.commercial-card-fields .commercial-edit-field:has(textarea[aria-label^="Características"]) { grid-column: 1 / -1; }

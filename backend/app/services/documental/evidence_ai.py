@@ -65,7 +65,34 @@ def validate_candidates(fields, candidates):
     if not isinstance(fields, dict) or not fields or len(fields) > len(COPY_FIELDS):
         raise ValueError("Formato editorial candidato inválido")
     by_id = {f["id"]: f for f in candidates if f.get("state") == "CANDIDATE" and f.get("verified") is False}
-    return _validate_supported(fields, by_id, allow_fields=COPY_FIELDS, candidate_mode=True, connectors=CONNECTORS | {"descripcion", "caracteristicas", "detalles", "formato", "marca", "fabricante", "categoria"})
+    accepted = {}
+    for key, row in fields.items():
+        if key != "seo_keywords":
+            accepted.update(_validate_supported({key: row}, by_id, allow_fields=COPY_FIELDS, candidate_mode=True, connectors=CONNECTORS | {"descripcion", "caracteristicas", "detalles", "formato", "marca", "fabricante", "categoria"}))
+            continue
+        from .commercial_claims import separate, split
+        if not isinstance(row, dict) or set(row) != {"text", "evidence_ids"} or not isinstance(row.get("text"), str) or len(row["text"]) > TEXT_LIMITS[key]:
+            raise ValueError("Tags candidatos inválidos")
+        ids = row.get("evidence_ids")
+        if not isinstance(ids, list) or not ids or any(not isinstance(i, str) or i not in by_id for i in ids):
+            raise ValueError("Tags sin referencias válidas")
+        tags, used = [], []
+        for tag in split(row["text"], key):
+            if separate(tag, key, [])[2]:
+                continue
+            relevant = [i for i in ids if set(tokens(tag)) & (set(tokens(str(by_id[i]["value"]))) - CONNECTORS)]
+            try:
+                item = _validate_supported({key: {"text": tag, "evidence_ids": relevant}}, by_id, allow_fields=COPY_FIELDS, candidate_mode=True)[key]
+            except ValueError:
+                continue
+            tags.append(item["value"])
+            used.extend(item["evidence_ids"])
+        if not tags:
+            raise ValueError("Ningún tag conserva respaldo admisible")
+        value = ", ".join(dict.fromkeys(tags))
+        accepted[key] = {"value": value, "evidence_ids": list(dict.fromkeys(used)), "clauses": list(dict.fromkeys(tags))}
+    return accepted
+
 
 
 def _validate_supported(fields, by_id, *, allow_fields, connectors=CONNECTORS, candidate_mode=False):

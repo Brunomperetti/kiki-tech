@@ -119,7 +119,8 @@ def install_web_research(config):
         if identity["ecomm_id"] in {"9104009", "9104010"}:
             import json
             data = json.loads(result["output"][1]["content"][0]["text"])
-            data["fields"]["description"]["text"] += " Ayuda a las articulaciones. Envase individual identificado en la referencia."
+            data["fields"]["description"]["text"] += " Ayuda a las articulaciones. Con 60% de almendras. Envase individual identificado en la referencia."
+            data["fields"]["seo_keywords"]["text"] += ", sin gluten"
             data["missing"] = {"nutrition": "Documento específico pendiente", "certifications": "Sin evidencia vigente"}
             data["technical_candidates"] = {"allergens": {"text": "Puede contener trazas de maní.", "citations": data["fields"]["description"]["citations"]}}
             result["output"][1]["content"][0]["text"] = json.dumps(data, ensure_ascii=False)

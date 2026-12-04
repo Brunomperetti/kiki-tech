@@ -37,6 +37,22 @@ def normalized_reference(url):
         return None
 
 
+def reference_problem(url):
+    if not public_url(url):
+        return "Referencia pública inválida"
+    if contract.excluded_source(url):
+        return "Supermercado excluido del respaldo comercial"
+    if urlsplit(url).path.rstrip("/").casefold() in {"", "/productos", "/products", "/catalogo", "/catalog", "/brands", "/marcas"}:
+        return "Referencia genérica: falta una referencia específica de esta variante"
+    return None
+
+
+def role_problem(field, value):
+    if field in {"brand", "manufacturer"} and re.search(r"\b(?:distribuidor(?:a)?|distribuid[oa]|importador(?:a)?|importad[oa]|comercializador(?:a)?)\b", value, re.I):
+        return "Rol comercial distinto: distribuidor o importador no acredita marca ni fabricante"
+    return None
+
+
 def field_identity_issue(identity, key, value):
     from document_reader.product_measures import relation, dimensions, sale_quantities
     from document_reader.product_identity import tokens
@@ -97,7 +113,7 @@ def prompt(identity):
         + ', '.join(sorted(ORDINARY)) + ". Podés informar ingredientes aparte, pero requieren evidencia reforzada. "
         "Usá citas nativas cuando estén disponibles y siempre referencias explícitas por campo en citations, "
         "tomadas únicamente de URLs registradas por web_search. Conservá todos los parámetros de producto/variante. "
-        "No cites sólo una portada para respaldar especificaciones. Contrastá al menos dos fuentes cuando sea posible; "
+        "No uses páginas genéricas ni fichas de otra marca o presentación. Diferenciá marca comercial, fabricante, distribuidor e importador; no los intercambies. No cites sólo una portada para respaldar especificaciones. Contrastá al menos dos fuentes cuando sea posible; "
         "si sólo hay una, indicá la limitación. Describí el producto exacto, su presentación y los detalles comerciales "
         "encontrados, en lugar de repetir el título o producir relleno genérico. Identificá diferencias entre fuentes. "
         "No inventes URLs ni fuentes oficiales, características, ingredientes, medidas o certificaciones. "
@@ -257,6 +273,9 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
         technical = {}
     for key, value in technical.items():
         if isinstance(value, dict) and isinstance(value.get("text"), str) and len(value["text"]) <= 5000:
+            if claims.no_applicable(value["text"]):
+                warnings.append(str(key)[:80] + ": no aplicable declarado por el modelo; no es un hecho aprobado")
+                continue
             urls = value.get("citations") or []
             matched = isinstance(urls, list) and 1 <= len(urls) <= 8 and all(isinstance(u, str) and normalized_reference(u) in source_index for u in urls)
             code = {"ingredients": "COMPOSITION", "allergens": "ALLERGENS", "nutrition": "NUTRITION", "certifications": "CERTIFICATION", "dosage": "DOSAGE", "health": "HEALTH"}.get(key, "TECHNICAL_CANDIDATE")
@@ -274,6 +293,8 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
             reason = "Campo crítico, contradictorio o no permitido: requiere evidencia reforzada"
         elif not isinstance(value, dict) or not isinstance(value.get("text"), str) or not value["text"].strip() or len(value["text"]) > TEXT_LIMITS.get("details" if key == "characteristics" else key, 0):
             reason = "Texto inválido o fuera del límite editorial"
+        elif role_problem(key, value["text"]):
+            reason = role_problem(key, value["text"])
         elif value["text"].strip().casefold() in {"unknown", "null", "none", "desconocido", "pendiente", "no disponible", "sin información", "sin datos", "n/a"}:
             reason = "Dato pendiente: no se incorpora un marcador de ausencia como contenido comercial"
         else:
@@ -285,7 +306,10 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
                 field_start, field_end = field_spans[original_key]
                 scoped = {normalized_reference(a["url"]) for a in annotations if field_start <= a["start_index"] and a["end_index"] <= field_end}
                 reference_conflict = any(compare(identity, {"title": str(found.get("name") or "") + " " + str(found.get("presentation") or ""), "url": u})["identity_blockers"] for u in urls)
-                if reference_conflict:
+                generic_reference = any(reference_problem(u) for u in urls)
+                if generic_reference:
+                    reason = "Referencia genérica: falta una referencia específica de esta variante"
+                elif reference_conflict:
                     reason = "La referencia apunta a otra identidad, presentación o cantidad"
                 elif native_mode and not {normalized_reference(u) for u in urls} <= scoped:
                     reason = "La anotación nativa no corresponde a este campo"
@@ -318,6 +342,7 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
             held.append({"field": key, "reason": "Texto combinado fuera del límite editorial"})
             continue
         accepted[destination] = {"value": value_text, "citations": list(dict.fromkeys(urls)), "evidence_ids": ["web:" + raw["id"] + ":" + destination], "clauses": [p["text"] for p in fragments], "fragments": fragments, "citation_kind": "NATIVE_URL_CITATION" if native_mode else "SEARCH_SOURCE_REFERENCE", "reference_matches": matches}
+    claims.filter_candidates(accepted, held_claims)
     held.extend(claims.avoid_repetition(accepted))
     return {"provenance": "OPENAI_WEB_RESEARCH", "normalization_policy": contract.POLICY, "normalization_warnings": warnings, "excluded_sources": excluded, "content_policy": claims.POLICY, "held_claims": held_claims, "citation_policy": CITATION_POLICY, "citation_kind": "NATIVE_URL_CITATION" if native_mode else "SEARCH_SOURCE_REFERENCE", "response_id": raw["id"][:150], "model": str(raw.get("model") or expected_model)[:150], "requested_model": expected_model,
             "researched_at": datetime.now(timezone.utc).isoformat(), "provider_created_at": raw.get("created_at") if type(raw.get("created_at")) in (int, float) else None, "identity": found, "identity_validation": matching,

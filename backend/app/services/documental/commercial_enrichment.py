@@ -5,13 +5,16 @@ from .commercial_secondary import tokens, host_of
 
 
 def normalized_words(value):
-    return {w[:-1] if w.endswith("s") and len(w) > 4 else w
+    return {w[:-2] if w.endswith("ones") and len(w) > 5 else w[:-1] if w.endswith("s") and len(w) > 4 else w
             for w in tokens(value) if len(w) >= 4 and w not in {"para", "tipo", "otros", "otras", "producto", "productos", "alimentos", "bebidas"}}
 
 
 def suggest_categories(name, categories):
     """Use an unambiguous match to an actual leaf and its actual parent."""
     signal = normalized_words(name)
+    direct = set(signal)
+    if "turrone" in signal or "turron" in signal:
+        signal.update({"turron", "turrone", "dulce", "golosina"})
     if signal.intersection({"fideo", "tallarin", "tallarine", "spaghetti", "fettuccini", "fettuccine", "macarrone"}):
         signal.add("pasta")
     if not signal:
@@ -28,7 +31,7 @@ def suggest_categories(name, categories):
         words = normalized_words(c["name"])
         matching = signal & words
         if matching:
-            specificity = sum(1 if word in generic else 3 for word in matching)
+            specificity = sum(1 if word in generic else 6 if word in direct else 3 for word in matching)
             ranked.append((specificity, len(matching) == len(words), c, parent))
     if not ranked:
         return []
@@ -42,6 +45,7 @@ def suggest_categories(name, categories):
 
 def commercial_title(title, brand):
     """Do not repeat a brand or leave a redundant trailing brand abbreviation."""
+    title = re.sub(r"\b(?:De|Del|Con|Y|En|Para)\b", lambda m: m.group().lower() if m.start() else m.group(), title)
     if not brand:
         return title
     name_tokens, brand_tokens = tokens(title), tokens(brand)
