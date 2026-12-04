@@ -70,7 +70,7 @@ def create(
     return execute(
         db,
         lambda: CommercialFlow(db, session).create(
-            str(body.request_key), body.ecomm_ids, background=body.background, simple=body.simple, research_provider=body.research_provider
+            str(body.request_key), body.ecomm_ids, background=body.background, simple=body.simple, research_provider=body.research_provider or ("OPENAI_WEB_SEARCH" if body.simple else None), editorial_pipeline=body.simple
         ),
     )
 
@@ -78,6 +78,7 @@ def create(
 @router.get("/research-options")
 def research_options(db: Session = Depends(get_db), session=Depends(require_session)):
     from app.services.documental.openai_research_workflow import pilot
+    from app.services.ecomm_ai_editor_service import EcommAiEditor
     config = get_settings()
     import json
     from app.database.models import CatalogSnapshot
@@ -90,11 +91,11 @@ def research_options(db: Session = Depends(get_db), session=Depends(require_sess
     except (ValueError, TypeError):
         pricing = {}
     estimated = cost({"input_tokens": 2000, "output_tokens": config.kiki_openai_research_max_output_tokens, "search_calls": config.kiki_openai_research_max_tool_calls, "web_tool_calls": config.kiki_openai_research_max_tool_calls}, pricing, model=config.kiki_openai_research_model or config.kiki_ai_model)
-    return {"estimated_cost_usd": estimated["usd"], "estimate_notice": "Escenario de 2.000 tokens de entrada; no es límite de facturación. Contexto web y consumo real pueden variar.", "quota_used": record.payload[0] if record else {}, "quota_day": now().date().isoformat() + " UTC", "default": config.kiki_commercial_research_provider, "openai_available": bool(config.kiki_openai_research_enabled and config.kiki_ai_enabled and config.kiki_ai_api_key.strip()),
+    return {"estimated_cost_usd": estimated["usd"], "estimate_notice": "Escenario de 2.000 tokens de entrada; no es límite de facturación. Contexto web y consumo real pueden variar.", "quota_used": record.payload[0] if record else {}, "quota_day": now().date().isoformat() + " UTC", "default": "OPENAI_WEB_SEARCH", "legacy_default": config.kiki_commercial_research_provider, "openai_available": bool(config.kiki_openai_research_enabled and config.kiki_ai_enabled and config.kiki_ai_api_key.strip()),
             "pilot": pilot(db), "model": config.kiki_openai_research_model or config.kiki_ai_model,
             "daily_responses": config.kiki_openai_research_daily_responses, "max_tool_calls": config.kiki_openai_research_max_tool_calls,
             "max_output_tokens": config.kiki_openai_research_max_output_tokens, "independent_from_tavily": True,
-            "automatic_paid_retries": False, "pricing_configured": config.kiki_openai_research_pricing_json != "{}"}
+            "automatic_editorial": True, "editorial_daily_limit": EcommAiEditor.MAX_DAILY_ATTEMPTS, "editorial_max_output_tokens": 900, "automatic_paid_retries": False, "pricing_configured": config.kiki_openai_research_pricing_json != "{}"}
 
 
 class ResearchPilotStage(Strict):

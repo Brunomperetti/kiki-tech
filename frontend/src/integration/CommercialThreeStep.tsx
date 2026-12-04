@@ -196,8 +196,8 @@ export function CommercialThreeStep({
 }) {
   const [job, setJob] = useState<Job>();
   const [cards, setCards] = useState<Card[]>([]);
-  const [researchProvider, setResearchProvider] = useState("TAVILY");
-  const [researchOptions, setResearchOptions] = useState<{ estimated_cost_usd?: string | null; openai_available: boolean; model: string; pilot: { version: number; max_items: number }; daily_responses: number; max_tool_calls: number; max_output_tokens: number; pricing_configured: boolean }>();
+  const [researchProvider, setResearchProvider] = useState("OPENAI_WEB_SEARCH");
+  const [researchOptions, setResearchOptions] = useState<{ editorial_daily_limit?: number; editorial_max_output_tokens?: number; estimated_cost_usd?: string | null; openai_available: boolean; model: string; pilot: { version: number; max_items: number }; daily_responses: number; max_tool_calls: number; max_output_tokens: number; pricing_configured: boolean }>();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tagChoices, setTagChoices] = useState<Set<string>>(new Set());
@@ -649,11 +649,13 @@ export function CommercialThreeStep({
             Completar productos
           </button>
         </div>
-        {researchOptions && <label>Investigar con <select aria-label="Proveedor de investigación" value={researchProvider} disabled={busy || blocksNewResearch} onChange={e => setResearchProvider(e.target.value)}>
+        <p>Investigación, validación y redacción editorial se preparan en este paso. Después revisás y aprobás la ficha.</p>
+        {researchOptions && <details className="commercial-citations"><summary>Opciones de investigación y consumo</summary><label>Investigar con <select aria-label="Proveedor de investigación" value={researchProvider} disabled={busy || blocksNewResearch} onChange={e => setResearchProvider(e.target.value)}>
           <option value="TAVILY">Motor documental existente</option>
           <option value="OPENAI_WEB_SEARCH" disabled={!researchOptions.openai_available}>OpenAI · búsqueda web real{!researchOptions.openai_available && " (no habilitada)"}</option>
-        </select></label>}
-        {researchProvider === "OPENAI_WEB_SEARCH" && researchOptions && <p>Etapa autorizada: hasta {researchOptions.pilot.max_items} productos · {researchOptions.model} · hasta {researchOptions.max_tool_calls} llamadas web y {researchOptions.max_output_tokens} tokens de salida por producto. Cuota independiente: {researchOptions.daily_responses} respuestas/día. {researchOptions.pricing_configured ? "Costo calculado según tarifas configuradas; no es un límite de facturación." : "Tarifas pendientes: se registra el consumo real, sin inventar costo."} {researchOptions.estimated_cost_usd && ` Escenario estimado por producto: USD ${researchOptions.estimated_cost_usd} con 2.000 tokens de entrada; puede variar, no es límite de facturación.`} No se consumirá Tavily.</p>}
+        </select></label>
+        {researchProvider === "OPENAI_WEB_SEARCH" && researchOptions && <p>Etapa autorizada: hasta {researchOptions.pilot.max_items} productos · {researchOptions.model} · hasta {researchOptions.max_tool_calls} llamadas web y {researchOptions.max_output_tokens} tokens de salida por producto. Cuota independiente: {researchOptions.daily_responses} respuestas/día. {researchOptions.pricing_configured ? "Costo calculado según tarifas configuradas; no es un límite de facturación." : "Tarifas pendientes: se registra el consumo real, sin inventar costo."} {researchOptions.estimated_cost_usd && ` Escenario estimado por producto: USD ${researchOptions.estimated_cost_usd} con 2.000 tokens de entrada; puede variar, no es límite de facturación.`} Redacción: hasta {researchOptions.editorial_daily_limit || 10} intentos/día, compartidos con el editor existente; {researchOptions.editorial_max_output_tokens || 900} tokens de salida por intento. No se consumirá Tavily.</p>}
+        </details>}
         {!ids.size && <p>Seleccioná productos en la tabla para comenzar.</p>}
         {ids.size > 20 && <p>Seleccioná hasta 20 productos.</p>}
         {researchProvider === "OPENAI_WEB_SEARCH" && researchOptions && ids.size > researchOptions.pilot.max_items && <p>Primero revisá el piloto de hasta {researchOptions.pilot.max_items} productos antes de ampliar la selección.</p>}
@@ -665,7 +667,7 @@ export function CommercialThreeStep({
           >
             <p>
               Completar {ids.size} productos con datos y fuentes autorizadas. Se
-              mantienen las cuotas del proveedor seleccionado. OpenAI utiliza búsquedas y tokens pagos sólo si lo seleccionaste y está habilitado. No se envía nada a la
+              mantienen las cuotas del proveedor seleccionado. OpenAI realiza la investigación y una redacción editorial previa a la aprobación, con consumos separados y las cuotas existentes, sólo si está seleccionado y habilitado. No se envía nada a la
               tienda.
             </p>
             <div className="b-toolbar">
@@ -986,6 +988,7 @@ export function CommercialThreeStep({
                   información disponible.
                 </p>
               )}
+              {row.web_research?.editorial?.state === "COMPLETED" && <p role="status">Ficha redactada · revisá los datos y faltantes antes de aprobar.</p>}
               {row.web_research && <CommercialWebResearch data={row.web_research} originalDocuments={row.source_comparison?.documents || 0} disabled={busy || disabled || dirty.current} reprocess={() => void run(async () => { if (!job || !window.confirm("¿Revalidar la respuesta almacenada sin consultar OpenAI? No aprueba campos ni renueva la fecha de investigación.")) return; await api(`${root}/${job.id}/research-revalidate/${row.ecomm_id}`, { expected_revision: job.revision, confirm: true }); await loadCards(job); })} />}
               {!!row.research_warnings?.length && (
                 <p role="status">
@@ -1135,7 +1138,8 @@ export function CommercialThreeStep({
                 </details>
               )}
               <details className="commercial-citations">
-                <summary>Mejorar redacción con IA</summary>
+                <summary>{row.web_research?.editorial ? "Redacción adicional sobre hechos aprobados" : "Mejorar redacción con IA"}</summary>
+                {row.web_research?.editorial && <p>La redacción inicial se prepara automáticamente en Completar productos. Esta herramienta opcional conserva el circuito de hechos aprobados.</p>}
                 <button
                   disabled={
                     busy ||

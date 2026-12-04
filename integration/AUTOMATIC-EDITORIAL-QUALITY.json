@@ -1,0 +1,86 @@
+{
+  "kind": "OFFLINE_EDITORIAL_QUALITY_FIXTURES_NOT_REAL_OPENAI",
+  "base": "3b2357e",
+  "paid_calls": 0,
+  "automatic_approvals": 0,
+  "cases": [
+    {
+      "family": "suplemento",
+      "before_research_candidate": "El formato en cápsulas se ofrece en un envase individual. Envase de 60 cápsulas para identificar esta presentación comercial.",
+      "after_editorial_candidate": {
+        "description": "Descripción\nEl formato en cápsulas se ofrece en un envase individual.\n\nPresentación\n60 cápsulas",
+        "short_description": "Envase de 60 cápsulas para identificar esta presentación comercial.",
+        "seo_title": "Flexiva Caps · 60 cápsulas"
+      },
+      "held": [],
+      "all_references_retained": true,
+      "facts_verified": false
+    },
+    {
+      "family": "alimento",
+      "before_research_candidate": "Una mezcla de semillas para incorporar a ensaladas y sopas. Mezcla de semillas presentada en bolsa de 250 g.",
+      "after_editorial_candidate": {
+        "description": "Descripción\nUna mezcla de semillas para incorporar a ensaladas y sopas.\n\nPresentación\n250 g",
+        "short_description": "Mezcla de semillas presentada en bolsa de 250 g.",
+        "seo_title": "Semillas Norte · 250 g"
+      },
+      "held": [],
+      "all_references_retained": true,
+      "facts_verified": false
+    },
+    {
+      "family": "bebida",
+      "before_research_candidate": "La presentación individual permite elegir este formato en el catálogo. Agua en botella individual de 500 ml.",
+      "after_editorial_candidate": {
+        "description": "Descripción\nLa presentación individual permite elegir este formato en el catálogo.\n\nPresentación\n500 ml",
+        "short_description": "Agua en botella individual de 500 ml.",
+        "seo_title": "Agua Sierra · 500 ml"
+      },
+      "held": [],
+      "all_references_retained": true,
+      "facts_verified": false
+    },
+    {
+      "family": "almacen",
+      "before_research_candidate": "El formato de un kilogramo se ofrece como paquete individual. Arroz largo fino en paquete de 1 kg.",
+      "after_editorial_candidate": {
+        "description": "Descripción\nEl formato de un kilogramo se ofrece como paquete individual.\n\nPresentación\n1 kg",
+        "short_description": "Arroz largo fino en paquete de 1 kg.",
+        "seo_title": "Arroz del Valle · 1 kg"
+      },
+      "held": [],
+      "all_references_retained": true,
+      "facts_verified": false
+    },
+    {
+      "family": "pack",
+      "before_research_candidate": "Este pack reúne seis unidades de la misma presentación individual. Pack x6: seis botellas de agua de 500 ml cada una.",
+      "after_editorial_candidate": {
+        "description": "Descripción\nEste pack reúne seis unidades de la misma presentación individual.\n\nPresentación\npack x6 de 500 ml",
+        "short_description": "Pack x6: seis botellas de agua de 500 ml cada una.",
+        "seo_title": "Agua Sierra Pack · pack x6 de 500 ml"
+      },
+      "held": [],
+      "all_references_retained": true,
+      "facts_verified": false
+    }
+  ],
+  "health_purpose_regression": [
+    {
+      "text": "Diseñado para nutrir internamente las articulaciones y huesos.",
+      "before_admitted": true,
+      "after_admitted": false,
+      "evidence_missing": [
+        "Respaldo específico de finalidad sanitaria y revisión humana"
+      ]
+    },
+    {
+      "text": "Para la salud de articulaciones y huesos.",
+      "before_admitted": true,
+      "after_admitted": false,
+      "evidence_missing": [
+        "Respaldo específico de finalidad sanitaria y revisión humana"
+      ]
+    }
+  ]
+}

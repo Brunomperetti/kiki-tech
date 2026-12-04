@@ -130,4 +130,19 @@ def install_web_research(config):
         return result
     offline.synthetic = True
     web.call = offline
+    from app.services.documental import evidence_ai
+    def offline_copy(facts, model, key, *, candidate_mode=False):
+        if key != "SYNTHETIC-NOT-A-CREDENTIAL" or not candidate_mode:
+            raise ValueError("Only synthetic unapproved candidate redaction is installed")
+        descriptions = [f for f in facts if f["field"] == "product_description"]
+        title = next(f for f in facts if f["field"] == "product_name")
+        values = {
+            "description": {"text": "\n\n".join(f["value"] for f in descriptions), "evidence_ids": [f["id"] for f in descriptions]},
+            "short_description": {"text": descriptions[0]["value"], "evidence_ids": [descriptions[0]["id"]]},
+            "seo_title": {"text": title["value"], "evidence_ids": [title["id"]]},
+            "seo_keywords": {"text": "Semillas", "evidence_ids": [title["id"]]},
+        }
+        return evidence_ai.validate_candidates(values, facts), {"model": model, "prompt_tokens": 1100, "completion_tokens": 250, "synthetic": True}
+    offline_copy.synthetic = True
+    evidence_ai.call_openai = offline_copy
     workflow.get_settings = flow.get_settings = routes.get_settings = lambda: guarded

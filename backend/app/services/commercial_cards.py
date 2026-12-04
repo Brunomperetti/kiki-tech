@@ -251,7 +251,26 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         options = option_snapshot(flow.db, str(get_settings().tiendanube_store_id))
     except ValueError:
         options = {"categories": [], "captured_at": None}
-    web_fields, web_info = web_proposals(row, source)
+    editorial = row.get("automation", {}).get("editorial") or {}
+    preview_row = row
+    if editorial.get("state") in {"PENDING", "RUNNING"}:
+        blockers.append("Investigación validada; redacción editorial automática en curso")
+    elif editorial.get("state") == "COMPLETED":
+        from .documental.automatic_editorial import context as editorial_context, validate as validate_editorial
+        try:
+            ctx = editorial_context(flow.service, row, get_settings())
+            if ctx["pin"] != editorial["input_pin"]:
+                raise ValueError("La ficha o sus fuentes cambiaron después de redactar")
+            valid_copy, _ = validate_editorial({k:v for k,v in editorial["fields"].items() if k in {"title","short_title","short_description","description","details","seo_title","seo_description","seo_keywords"}}, ctx, row["expected_identity_v2"])
+            if not valid_copy:
+                raise ValueError("La redacción no conserva respaldo")
+            preview_row = deepcopy(row)
+            preview_row["automation"]["editorial"]["fields"] = {**{k:v for k,v in ctx["fields"].items() if k not in {"title","short_title","short_description","description","details","seo_title","seo_description","seo_keywords"}}, **valid_copy}
+        except ValueError:
+            preview_row = deepcopy(row)
+            preview_row["automation"]["editorial"] = {"state": "STALE", "reason": "Cambió la ficha, identidad, taxonomía o respaldo; no se aplica la redacción anterior"}
+            blockers.append("Redacción desactualizada; se conserva la ficha guardada")
+    web_fields, web_info = web_proposals(preview_row, source)
     if web_info and web_fields:
         from .documental.commercial_claims import taxonomy_candidates
         taxonomy_candidates(web_fields, web_info, options)
@@ -265,6 +284,21 @@ def card(flow, row, catalog=None, *, budget_checked=False):
                 "evidence_ids": ["api:" + eid + ":product_name"],
                 "clauses": [value],
             }
+    if web_info and editorial:
+        from .documental import commercial_claims
+        # A catalogue-name/documentary fallback must not reintroduce a held
+        # clinical claim into the automatic pre-review commercial proposal.
+        for field in list(proposed):
+            candidate = proposed[field]
+            if field not in {"title","short_title","short_description","description","details","seo_title","seo_description","seo_keywords"} or not isinstance(candidate.get("value"), str):
+                continue
+            value, fragments, held = commercial_claims.separate(candidate["value"], field, candidate.get("citations", []))
+            if held:
+                web_info.setdefault("held_claims", []).extend(held)
+                if value:
+                    candidate.update(value=value, clauses=[f["text"] for f in fragments])
+                else:
+                    proposed.pop(field)
     if web_info:
         # Do not mask a missing researched description with the deterministic
         # catalogue-name fallback. Existing saved content is never erased.
@@ -353,7 +387,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         )
     for key, field in web_fields.items():
         for url in field["citations"]:
-            citations.append({"id": field["evidence_ids"][0], "field": key, "value": field["value"], "quote": ("Contenido candidato con cita nativa" if field.get("citation_kind", "NATIVE_URL_CITATION") == "NATIVE_URL_CITATION" else "Referencia explícita contrastada con el registro web_search; no verifica la afirmación") + "; no es una transcripción de un original archivado", "citation_kind": field.get("citation_kind", "NATIVE_URL_CITATION"), "location": "OPENAI_WEB_RESEARCH · " + web_info["response_id"], "url": url, "source_pending": True, "web_research": True})
+            citations.append({"id": field["evidence_ids"][0], "field": key, "value": field["value"], "quote": ("Contenido candidato con cita nativa" if field.get("citation_kind", "NATIVE_URL_CITATION") == "NATIVE_URL_CITATION" else "Contexto declarado por Ecomm-App; no evidencia de fabricante" if field.get("citation_kind") == "CATALOG_CONTEXT" else "Referencia explícita contrastada con el registro web_search; no verifica la afirmación") + "; no es una transcripción de un original archivado", "citation_kind": field.get("citation_kind", "NATIVE_URL_CITATION"), "location": "OPENAI_WEB_RESEARCH · " + web_info["response_id"], "url": url, "source_pending": True, "web_research": True})
     if secondary:
         for ref in secondary["references"]:
             citations.append({
@@ -391,7 +425,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     from app.services.tiendanube_product_fields import linked_products
     links = linked_products(flow.db, str(get_settings().tiendanube_store_id), eid)
     tag_suggestion = ""
-    tag_suggestion = suggested_tags(fields)
+    tag_suggestion = (web_fields.get("seo_keywords") or {}).get("value", "") if editorial.get("state") == "COMPLETED" else suggested_tags(fields)
     return {
         "ecomm_id": eid,
         "web_research": web_info,
@@ -624,7 +658,7 @@ def approve(flow, ident, choices):
                 retained_with_same_support = merged.get(key) == web_candidate["value"] == before["current"].get(key)
                 if not changed_with_support and not retained_with_same_support:
                     continue
-                web_decisions[key] = {"value": merged[key], "citations": web_candidate["citations"], "response_id": before["web_research"]["response_id"], "provenance": "HUMAN_REVIEWED_OPENAI_WEB_CANDIDATE", "citation_kind": web_candidate.get("citation_kind", "NATIVE_URL_CITATION"), "reference_matches": web_candidate.get("reference_matches", []), "fragments": web_candidate.get("fragments", []), "content_policy": before["web_research"].get("content_policy"), "verified_documentary_fact": False, "values_retained": retained_with_same_support}
+                web_decisions[key] = {"value": merged[key], "citations": web_candidate["citations"], "response_id": before["web_research"]["response_id"], "provenance": "HUMAN_REVIEWED_OPENAI_WEB_CANDIDATE", "citation_kind": web_candidate.get("citation_kind", "NATIVE_URL_CITATION"), "reference_matches": web_candidate.get("reference_matches", []), "fragments": web_candidate.get("fragments", []), "content_policy": before["web_research"].get("content_policy"), "editorial_receipt": (before["web_research"].get("editorial") or {}).get("receipt"), "verified_documentary_fact": False, "values_retained": retained_with_same_support}
 
             if web_decisions:
                 references = deepcopy(merged.get("sources", []))
