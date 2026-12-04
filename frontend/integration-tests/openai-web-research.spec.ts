@@ -50,6 +50,8 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
   await expect(research).toContainText("ingredients");
   if (mode === "source-reference") {
     await expect(research).toContainText("sin anotación nativa");
+    await expect(research).toContainText("missing: formato alternativo normalizado");
+    await expect(research).toContainText("Documento específico pendiente");
     await expect(research.getByTestId("web-research-coverage")).toContainText("12 fuentes web consultadas");
     await research.getByTestId("held-web-claims").locator(":scope > summary").click();
     await expect(research.getByTestId("held-web-claims")).toContainText("Ayuda a las articulaciones");
@@ -69,8 +71,15 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
     await expect(diagnostics.locator(":scope > summary")).toContainText("12 fuentes web");
     await expect(diagnostics.locator(":scope > summary")).toContainText("campos comerciales recuperados");
   }
+  const revalidated = page.waitForResponse(r => r.url().includes(`/research-revalidate/${id}`) && r.request().method() === "POST");
+  await research.getByRole("button", { name: "Revalidar respuesta guardada · sin nueva consulta paga" }).click();
+  expect((await revalidated).status()).toBe(200);
+  await expect(research).toContainText("Respuesta guardada revalidada sin otra consulta paga");
+  await expect(research).toContainText("PRUEBA SINTÉTICA");
+  await expect(research.getByTestId("automatic-editorial")).toContainText("Redacción guardada revalidada");
+  await expect(card.getByRole("button", { name: "Aprobar ficha", exact: true })).toBeEnabled();
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", await page.evaluate(() => document.body.clientWidth));
-  await card.screenshot({ path: mode === "native" ? `artifacts/openai-research-${info.project.name}.png` : `artifacts/automatic-editorial-${info.project.name}.png` });
+  await card.screenshot({ path: mode === "native" ? `artifacts/openai-research-${info.project.name}.png` : `artifacts/response-normalization-${info.project.name}.png` });
   await card.getByRole("button", { name: "Aprobar ficha", exact: true }).click();
   await expect(card).toContainText(/Aprobada y guardada|Revisada · se conservaron los valores/);
   const saved = await (await page.request.get(`/api/ecomm-app/workspace/${id}`, { headers: { "X-Kiki-UI": "v2" } })).json();

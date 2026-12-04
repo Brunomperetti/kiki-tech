@@ -425,7 +425,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     from app.services.tiendanube_product_fields import linked_products
     links = linked_products(flow.db, str(get_settings().tiendanube_store_id), eid)
     tag_suggestion = ""
-    tag_suggestion = (web_fields.get("seo_keywords") or {}).get("value", "") if editorial.get("state") == "COMPLETED" else suggested_tags(fields)
+    tag_suggestion = (web_fields.get("seo_keywords") or {}).get("value", "") if editorial.get("state") in {"COMPLETED", "RECOVERED_CANDIDATES"} else suggested_tags(fields)
     return {
         "ecomm_id": eid,
         "web_research": web_info,

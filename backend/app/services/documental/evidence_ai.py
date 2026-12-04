@@ -65,10 +65,10 @@ def validate_candidates(fields, candidates):
     if not isinstance(fields, dict) or not fields or len(fields) > len(COPY_FIELDS):
         raise ValueError("Formato editorial candidato inválido")
     by_id = {f["id"]: f for f in candidates if f.get("state") == "CANDIDATE" and f.get("verified") is False}
-    return _validate_supported(fields, by_id, allow_fields=COPY_FIELDS, connectors=CONNECTORS | {"descripcion", "caracteristicas", "detalles", "formato", "marca", "fabricante", "categoria"})
+    return _validate_supported(fields, by_id, allow_fields=COPY_FIELDS, candidate_mode=True, connectors=CONNECTORS | {"descripcion", "caracteristicas", "detalles", "formato", "marca", "fabricante", "categoria"})
 
 
-def _validate_supported(fields, by_id, *, allow_fields, connectors=CONNECTORS):
+def _validate_supported(fields, by_id, *, allow_fields, connectors=CONNECTORS, candidate_mode=False):
     accepted = {}
     for key, row in fields.items():
         if key not in allow_fields or key not in TEXT_LIMITS or not isinstance(row, dict):
@@ -87,6 +87,8 @@ def _validate_supported(fields, by_id, *, allow_fields, connectors=CONNECTORS):
         ):
             raise ValueError("IA documental: texto o referencias inválidas.")
         allowed_scope = SCOPE[key]
+        if candidate_mode and allowed_scope is not None:
+            allowed_scope = allowed_scope | {key}
         if allowed_scope is not None and any(
             by_id[citation]["field"] not in allowed_scope for citation in citations
         ):

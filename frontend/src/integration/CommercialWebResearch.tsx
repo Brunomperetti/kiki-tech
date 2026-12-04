@@ -6,6 +6,7 @@ export type WebResearch = {
   failure?: { code: string; message: string };
   field_references?: Record<string, { value: string; kind: string; fragments?: Array<{ text: string; citations: string[] }>; references: Array<{ url: string; provider_urls: string[] }> }>;
   held_claims?: Array<{ field: string; text: string; code: string; required_evidence: string; reason: string; citations: string[] }>;
+  normalization_warnings?: string[]; excluded_sources?: string[];
   content_revalidated_from_stored?: boolean;
   citation_kind?: string; stored_response_reprocess_available?: boolean; stored_response_revalidated?: boolean;
   identity?: { name?: string; brand?: string; gtin?: string; presentation?: string };
@@ -20,6 +21,8 @@ export function CommercialWebResearch({ data, reprocess, disabled, originalDocum
     {data.synthetic && <p role="status"><b>PRUEBA SINTÉTICA · sin búsqueda web real ni consumo.</b></p>}
     <p data-testid="web-research-coverage"><b>{data.sources_consulted.length} fuentes web consultadas · {Object.keys(data.field_references || {}).length} campos comerciales recuperados · {new Set([...(data.held_fields || []), ...(data.held_claims || [])].map(r => r.field)).size} campos pendientes de validación</b></p>
     <p>{originalDocuments} documentos originales archivados en esta ficha. Las fuentes web no se cuentan como originales.</p>
+    {!!data.normalization_warnings?.length && <p>Formato recuperado: {data.normalization_warnings.join(" · ")}</p>}
+    {!!data.excluded_sources?.length && <p>Fuentes excluidas del respaldo comercial (supermercados): {data.excluded_sources.join(" · ")}</p>}
     {data.content_revalidated_from_stored && <p>Contenido recuperado de la investigación guardada con la política actual, sin nueva consulta paga y conservando su fecha.</p>}
     <p>{data.failure ? "Intento guardado pendiente de validación." : data.citation_kind === "SEARCH_SOURCE_REFERENCE" ? "Referencias por campo contrastadas con las URLs registradas por web_search; sin anotación nativa. La coincidencia de URL no prueba que la afirmación sea verdadera." : "Candidatos con citas nativas, sujetos a revisión."} No son documentos archivados, hechos verificados ni permisos de uso de imágenes.</p>
     {data.stored_response_revalidated && <p>Respuesta guardada revalidada sin otra consulta paga. Se conserva la fecha original; no se renovó su vigencia.</p>}

@@ -12,6 +12,7 @@ from app.services.ecomm_api_product_workspace_service import TEXT_LIMITS
 from document_reader.product_identity import compare
 from .storage import digest
 from . import commercial_claims as claims
+from . import openai_response_contract as contract
 
 PROVIDER = "OPENAI_WEB_SEARCH"
 ORDINARY = frozenset({"title", "short_title", "short_description", "description", "brand", "manufacturer", "presentation", "characteristics", "details", "category", "subcategory", "seo_title", "seo_description", "seo_keywords"})
@@ -86,7 +87,7 @@ def public_identity(source):
 def prompt(identity):
     return (
         "Investigá en Internet este producto exacto. Usá web_search realmente y contrastá fabricante, "
-        "distribuidores y comercios especializados. Priorizá páginas oficiales de producto del fabricante; "
+        "distribuidores y comercios especializados. No uses supermercados como fuente. Priorizá páginas oficiales de producto del fabricante; "
         "una mención de marca no vuelve oficial una página. Buscá EAN y también nombre/marca/presentación. "
         "Contrastar el EAN exige información de fuentes: repetir el código del contexto no lo verifica. "
         "No confundas unidades, packs, combos, dosis, peso logístico o productos relacionados. "
@@ -215,7 +216,9 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
         canonical = normalized_reference(url)
         if canonical:
             source_index.setdefault(canonical, []).append(url)
-    if not source_index:
+    excluded = [u for u in sorted(sources) if contract.excluded_source(u)]
+    source_index = {k: v for k, v in source_index.items() if not contract.excluded_source(k)}
+    if not source_index and not excluded:
         raise WebResearchError("OPENAI_NO_SEARCH_SOURCES", "Faltan fuentes registradas por la búsqueda completada; no se aceptan URLs escritas sólo por el modelo")
     native_mode = bool(annotations)
     try:
@@ -238,38 +241,48 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
     matching["model_ean_is_independent_verification"] = False
     if matching["identity_blockers"] or matching["score"] < 20 or not nominal_support:
         raise WebResearchError("OPENAI_IDENTITY_CONFLICT", "La identidad investigada no corresponde inequívocamente a la variante; no se proponen cambios")
-    contradictions = data.get("contradictions") or []
-    if not isinstance(contradictions, list) or len(contradictions) > 20 or any(not isinstance(c, dict) or not isinstance(c.get("field"), str) or not isinstance(c.get("reason"), str) or len(c["reason"]) > 1000 for c in contradictions):
-        raise WebResearchError("OPENAI_INVALID_FIELDS", "Contradicciones sin estructura verificable")
-    conflicted = {c["field"].casefold() for c in contradictions}
-    if conflicted & {"identity", "gtin", "barcode", "ean", "quantity", "pack"}:
+    missing, warnings = contract.missing(data.get("missing"))
+    try:
+        contradictions = contract.contradictions(data.get("contradictions"))
+    except ValueError:
+        raise WebResearchError("OPENAI_INVALID_FIELDS", "Contradicciones sin estructura verificable") from None
+    conflicted = {contract.ALIASES.get(c["field"].casefold(), c["field"].casefold()) for c in contradictions}
+    if conflicted & {"identity", "gtin", "barcode", "ean", "quantity", "pack", "presentation", "brand", "name", "combo"}:
         raise WebResearchError("OPENAI_IDENTITY_CONFLICT", "Fuentes contradictorias sobre identidad o cantidad; vinculación bloqueada")
     accepted, held = {}, []
     held_claims = []
     technical = data.get("technical_candidates") or {}
     if not isinstance(technical, dict) or len(technical) > 12:
-        raise WebResearchError("OPENAI_INVALID_FIELDS", "Candidatos técnicos sin estructura acotada")
+        warnings.append("technical_candidates: formato inválido; ningún dato técnico incorporado")
+        technical = {}
     for key, value in technical.items():
         if isinstance(value, dict) and isinstance(value.get("text"), str) and len(value["text"]) <= 5000:
             urls = value.get("citations") or []
             matched = isinstance(urls, list) and 1 <= len(urls) <= 8 and all(isinstance(u, str) and normalized_reference(u) in source_index for u in urls)
             code = {"ingredients": "COMPOSITION", "allergens": "ALLERGENS", "nutrition": "NUTRITION", "certifications": "CERTIFICATION", "dosage": "DOSAGE", "health": "HEALTH"}.get(key, "TECHNICAL_CANDIDATE")
             held_claims.append({"field": str(key)[:80], "text": value["text"], "code": code, "citations": urls if matched else [], "references_matched": matched, "reason": "Dato técnico pendiente; no se incorpora a la ficha", "required_evidence": claims.REQUIRED.get(code, "Documento específico vigente y revisión humana de esta variante"), "verified": False, "approvable_as_web_content": False})
-    for key, value in data["fields"].items():
+    canonical_keys = [contract.ALIASES.get(k, k) for k in data["fields"]]
+    for original_key, original_value in data["fields"].items():
+        key, value = contract.field(original_key, original_value)
         reason = None
+        if canonical_keys.count(key) > 1:
+            held.append({"field": key, "reason": "Campos equivalentes repetidos; revisar sin elegir automáticamente"})
+            continue
         if value is None:
             continue
         if key not in ORDINARY or key in conflicted:
             reason = "Campo crítico, contradictorio o no permitido: requiere evidencia reforzada"
         elif not isinstance(value, dict) or not isinstance(value.get("text"), str) or not value["text"].strip() or len(value["text"]) > TEXT_LIMITS.get("details" if key == "characteristics" else key, 0):
             reason = "Texto inválido o fuera del límite editorial"
+        elif value["text"].strip().casefold() in {"unknown", "null", "none", "desconocido", "pendiente", "no disponible", "sin información", "sin datos", "n/a"}:
+            reason = "Dato pendiente: no se incorpora un marcador de ausencia como contenido comercial"
         else:
             urls = value.get("citations")
             matches = []
             if not isinstance(urls, list) or not 1 <= len(urls) <= 8 or any(not isinstance(u, str) or normalized_reference(u) not in source_index for u in urls):
-                reason = "Referencia no registrada por web_search o URL de otro producto; el dominio por sí solo no basta"
+                reason = "Referencia no registrada por web_search, supermercado excluido o URL de otro producto; el dominio por sí solo no basta"
             else:
-                field_start, field_end = field_spans[key]
+                field_start, field_end = field_spans[original_key]
                 scoped = {normalized_reference(a["url"]) for a in annotations if field_start <= a["start_index"] and a["end_index"] <= field_end}
                 reference_conflict = any(compare(identity, {"title": str(found.get("name") or "") + " " + str(found.get("presentation") or ""), "url": u})["identity_blockers"] for u in urls)
                 if reference_conflict:
@@ -306,11 +319,11 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
             continue
         accepted[destination] = {"value": value_text, "citations": list(dict.fromkeys(urls)), "evidence_ids": ["web:" + raw["id"] + ":" + destination], "clauses": [p["text"] for p in fragments], "fragments": fragments, "citation_kind": "NATIVE_URL_CITATION" if native_mode else "SEARCH_SOURCE_REFERENCE", "reference_matches": matches}
     held.extend(claims.avoid_repetition(accepted))
-    return {"provenance": "OPENAI_WEB_RESEARCH", "content_policy": claims.POLICY, "held_claims": held_claims, "citation_policy": CITATION_POLICY, "citation_kind": "NATIVE_URL_CITATION" if native_mode else "SEARCH_SOURCE_REFERENCE", "response_id": raw["id"][:150], "model": str(raw.get("model") or expected_model)[:150], "requested_model": expected_model,
+    return {"provenance": "OPENAI_WEB_RESEARCH", "normalization_policy": contract.POLICY, "normalization_warnings": warnings, "excluded_sources": excluded, "content_policy": claims.POLICY, "held_claims": held_claims, "citation_policy": CITATION_POLICY, "citation_kind": "NATIVE_URL_CITATION" if native_mode else "SEARCH_SOURCE_REFERENCE", "response_id": raw["id"][:150], "model": str(raw.get("model") or expected_model)[:150], "requested_model": expected_model,
             "researched_at": datetime.now(timezone.utc).isoformat(), "provider_created_at": raw.get("created_at") if type(raw.get("created_at")) in (int, float) else None, "identity": found, "identity_validation": matching,
             "sources_consulted": sorted(sources), "native_annotations": annotations, "generated_content": text,
             "fields": accepted, "held_fields": held, "contradictions": contradictions,
-            "missing": [str(v)[:100] for v in (data.get("missing") or [])[:30]],
+            "missing": missing,
             "usage": reported_usage(raw),
             "original_archived": False, "facts_verified": False, "automatic_approvals": 0, "media_rights_granted": False}
 
@@ -321,7 +334,7 @@ def revalidate_content(result, identity):
     Reuses original text, search registry and native offsets; preserves time,
     metering, cost and receipt. Missing trace never fabricates new proposals.
     """
-    if result.get("content_policy") == claims.POLICY or not result.get("generated_content"):
+    if (result.get("content_policy") == claims.POLICY and result.get("normalization_policy") == contract.POLICY) or not result.get("generated_content"):
         return result
     # These are bounded groups of the saved registry, not new provider calls.
     # Preserve every registered URL; validate_response caps each group at 80.
@@ -333,7 +346,7 @@ def revalidate_content(result, identity):
            "output": [*calls, {"type": "message", "role": "assistant", "content": [{"type": "output_text",
                  "text": result["generated_content"], "annotations": result.get("native_annotations", [])}]}]}
     updated = validate_response(raw, identity, expected_model=result["requested_model"], max_tool_calls=len(calls))
-    return {**result, **{k: updated[k] for k in ("fields", "held_fields", "held_claims", "content_policy")},
+    return {**result, **{k: updated[k] for k in ("fields", "held_fields", "held_claims", "content_policy", "normalization_policy", "normalization_warnings", "excluded_sources", "missing", "contradictions")},
             "content_revalidated_from_stored": True}
 
 
@@ -392,4 +405,4 @@ def diagnostic_trace(raw):
             for a in (row.get("annotations") or [])[:100]:
                 if isinstance(a, dict) and a.get("type") == "url_citation" and public_url(a.get("url")):
                     annotations.append({"url": a["url"], "title": str(a.get("title") or "")[:300], "start_index": a.get("start_index") if type(a.get("start_index")) is int else None, "end_index": a.get("end_index") if type(a.get("end_index")) is int else None})
-    return {"generated_content": texts[:2], "native_annotations": annotations[:100], "tool_calls": calls}
+    return {"provider_status": str(raw.get("status") or "")[:30], "generated_content": texts[:2], "native_annotations": annotations[:100], "tool_calls": calls}
