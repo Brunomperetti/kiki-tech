@@ -300,6 +300,12 @@ def proposals(row, source):
         value, fragments, pending = web.claims.separate(field["value"], key, field["citations"])
         held_claims.extend(pending)
         reason = web.field_identity_issue(source, key, value)
+        if field.get("citation_kind") != "CATALOG_CONTEXT":
+            urls = field.get("citations")
+            registry = {web.normalized_reference(u) for u in result["sources_consulted"]}
+            if not isinstance(urls, list) or not urls or any(web.reference_problem(u) or web.normalized_reference(u) not in registry for u in urls):
+                reason = "Referencia genérica, excluida o no registrada; revisar el respaldo guardado"
+            reason = reason or web.role_problem(key, value)
         if not value:
             reason = "Sin afirmaciones comerciales independientes; requiere evidencia reforzada"
         field.update(value=value, fragments=fragments, clauses=[p["text"] for p in fragments])
@@ -309,6 +315,9 @@ def proposals(row, source):
             held.append({"field": key, "reason": reason})
         else:
             safe[key] = field
+    web.claims.filter_candidates(safe, held_claims)
+    from .commercial_editorial_composition import compose
+    compose(safe)
     eligible = safe if fresh and current and row["state"] != "RUNNING" else {}
     # Cache consumers retain another job's receipt; the endpoint requires ownership.
     reprocessable = bool(result.get("generated_content")) and not row.get("automation", {}).get("openai_cache_reused", False)

@@ -53,7 +53,7 @@ type Card = {
   existing_channel_link?: boolean;
   category_editorial_suggestion?: boolean;
   research_links?: { url: string; title: string; kind: string }[];
-  media_candidates?: { url: string; kind: string; authorization: string }[];
+  media_candidates?: { url: string; kind: string; authorization: string; source_url?: string; identity_status?: string; discovery_status?: string }[];
   copy_suggestion?: {
     id: number;
     revision: number;
@@ -738,7 +738,7 @@ export function CommercialThreeStep({
             Mejorar redacción de fichas aprobadas
           </button>
         )}
-        <div className="commercial-card-grid">
+        <div className={`commercial-card-grid${cards.length === 1 ? " commercial-card-grid-single" : ""}`}>
           {job && <CommercialSourceBatchAccess job={job} candidates={cards.flatMap(row => (row.source_access_candidates || []).map(c => ({ ...c, ecomm_id: row.ecomm_id })))} policies={sourcePolicies} csrf={csrf} disabled={busy || disabled || dirty.current} onChanged={() => loadCards(job)} />}
           {[...cards].sort((a, b) => Number(!!a.blockers.length) - Number(!!b.blockers.length)).map((row) => (
             <article
@@ -826,7 +826,7 @@ export function CommercialThreeStep({
                       <textarea
                         id={`commercial-${row.ecomm_id}-${key}`}
                         aria-label={`${names[key]} ${row.ecomm_id}`}
-                        rows={key === "description" ? 3 : 1}
+                        rows={key === "description" ? 7 : key === "short_description" || key === "seo_description" || key === "details" ? 3 : 1}
                         value={value || ""}
                         placeholder="Pendiente"
                         readOnly={
@@ -1262,7 +1262,7 @@ export function CommercialThreeStep({
                     {row.media_candidates.map((m) => (
                       <p key={m.url}>
                         {m.kind}:{" "}
-                        {m.url.startsWith("https://") ? (
+                        {m.url.startsWith("https://") && m.authorization === "APPROVED_CURRENT" ? (
                           <a
                             href={m.url}
                             target="_blank"
@@ -1273,7 +1273,7 @@ export function CommercialThreeStep({
                         ) : (
                           m.url
                         )}{" "}
-                        · {m.authorization}
+                        · {m.identity_status === "MATCHED_ARCHIVED_PRODUCT_METADATA" ? "Identidad contrastada con el original guardado" : "Identidad pendiente"} · {m.authorization === "APPROVED_CURRENT" ? "Permiso comercial vigente" : "Permiso comercial pendiente"} · fuente {m.source_url || "pendiente"}
                       </p>
                     ))}
                     <small>

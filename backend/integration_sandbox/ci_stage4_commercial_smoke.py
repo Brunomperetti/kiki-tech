@@ -680,7 +680,8 @@ class Stage4Commercial(unittest.TestCase):
             raw = synthetic_web_response(identity)
             content = raw["output"][1]["content"][0]
             body = json.loads(content["text"])
-            body["fields"]["description"]["text"] += " Ayuda a las articulaciones. Envase individual de 250 g."
+            body["fields"]["description"]["text"] += " Ayuda a las articulaciones. Con 60% de almendras. Envase individual de 250 g."
+            body["fields"]["seo_keywords"]["text"] += ", sin gluten"
             content.update(text=json.dumps(body, ensure_ascii=False), annotations=[])
             return raw
         with patch.object(workflow, "get_settings", lambda: config):
@@ -691,6 +692,8 @@ class Stage4Commercial(unittest.TestCase):
                 preview = cards(flow, job["id"])["items"][0]
                 candidate = preview["changes"]["description"]
                 self.assertNotIn("articulaciones", candidate["value"])
+                self.assertNotIn("60%", candidate["value"])
+                self.assertNotIn("sin gluten", preview["web_proposals"]["seo_keywords"]["value"])
                 self.assertEqual(len(candidate["fragments"]), 3)
                 self.assertTrue(preview["web_research"]["held_claims"])
                 decision = {"ecomm_id": self.ids[0], "expected_fingerprint": preview["fingerprint"], "fields": {"description": candidate["value"]}, "reason": "SYNTHETIC human review of exact sourced fragments; no health approval."}
@@ -703,6 +706,11 @@ class Stage4Commercial(unittest.TestCase):
                 audit = stored.items[0]["automation"]["commercial_flow"]["card_approval"]["web_field_decisions"]["description"]
                 self.assertEqual(audit["fragments"], candidate["fragments"])
                 self.assertFalse(audit["verified_documentary_fact"])
+                from app.services.documental.research_diagnostics import summarize
+                diagnostic = summarize(db, stored.items)["items"][0]
+                self.assertEqual(diagnostic["commercial_fields_recovered"], len(diagnostic["cited_web_fields"]))
+                self.assertEqual(set(diagnostic["cited_web_fields"]), set(diagnostic["commercial_values"]))
+                self.assertNotIn("60%", json.dumps(diagnostic["commercial_values"]))
 
     def test_automatic_editorial_two_operators_one_paid_slot_and_human_save_pg18(self):
         from unittest.mock import patch

@@ -65,7 +65,7 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
   const description = card.getByRole("textbox", { name: `Descripción ${id}`, exact: true });
   await expect(description).toHaveValue(/Semillas de ensayo/);
   if (mode === "source-reference") {
-    await expect(description).not.toHaveValue(/articulaciones|maní/);
+    await expect(description).not.toHaveValue(/articulaciones|maní|60%/);
     await expect(description).toHaveValue(/Envase individual identificado/);
     const diagnostics = flow.getByTestId("research-diagnostics");
     await expect(diagnostics.locator(":scope > summary")).toContainText("12 fuentes web");
@@ -79,7 +79,11 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
   await expect(research.getByTestId("automatic-editorial")).toContainText("Redacción guardada revalidada");
   await expect(card.getByRole("button", { name: "Aprobar ficha", exact: true })).toBeEnabled();
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", await page.evaluate(() => document.body.clientWidth));
-  await card.screenshot({ path: mode === "native" ? `artifacts/openai-research-${info.project.name}.png` : `artifacts/response-normalization-${info.project.name}.png` });
+  const gridBox = await flow.locator(".commercial-card-grid").boundingBox();
+  const cardBox = await card.boundingBox();
+  expect(cardBox!.width).toBeGreaterThan(gridBox!.width * .95);
+  await expect(description).toHaveAttribute("rows", "7");
+  await card.screenshot({ path: mode === "native" ? `artifacts/openai-research-${info.project.name}.png` : `artifacts/commercial-quality-${info.project.name}.png` });
   await card.getByRole("button", { name: "Aprobar ficha", exact: true }).click();
   await expect(card).toContainText(/Aprobada y guardada|Revisada · se conservaron los valores/);
   const saved = await (await page.request.get(`/api/ecomm-app/workspace/${id}`, { headers: { "X-Kiki-UI": "v2" } })).json();
@@ -89,6 +93,11 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
   const after = await (await page.request.get(`/api/ecomm-app/workspace/${id}/evidence`, { headers: { "X-Kiki-UI": "v2" } })).json();
   expect(after.documents.length).toBe(before.documents.length);
   const detail = await (await page.request.get(`/api/ecomm-app/workspace/commercial-flow/${job.id}`, { headers: { "X-Kiki-UI": "v2" } })).json();
+  const diagnostics = detail.research_diagnostics.items[0];
+  expect(diagnostics.commercial_fields_recovered).toBe(diagnostics.cited_web_fields.length);
+  expect(Object.keys(diagnostics.commercial_values).sort()).toEqual([...diagnostics.cited_web_fields].sort());
+  expect(JSON.stringify(diagnostics.commercial_values)).not.toContain("60%");
+  if (mode === "source-reference") expect(diagnostics.held_claims.some((c: {text: string}) => c.text.includes("60%"))).toBe(true);
   expect(detail.coverage.documents_recorded).toBe(0);
   expect(detail.items[0].automation.search_requests).toBe(0);
   expect(detail.items[0].automation.openai_research.original_archived).toBe(false);

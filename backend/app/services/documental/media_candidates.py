@@ -75,6 +75,9 @@ def candidates(research, case):
         )
     for doc in research.documents(case.ecomm_id)[:10]:
         body = doc.body
+        from .openai_response_contract import excluded_source
+        if excluded_source((body.get("source") or {}).get("reference_url") or ""):
+            continue
         if body.get("parse_status") != "TEXT_EXTRACTED" or research.identity_blockers(
             case, doc
         ):
@@ -159,6 +162,8 @@ def candidates(research, case):
                         "document_version": doc.version,
                         "original_sha256": body["original"]["sha256"],
                         "origin": "ARCHIVED_PRODUCT_METADATA",
+                        "identity_status": "MATCHED_ARCHIVED_PRODUCT_METADATA",
+                        "discovery_status": "ALREADY_ARCHIVED_NOT_DOWNLOADED_AGAIN",
                         "source_review_state": source.get("review_state"),
                         "authorization": "PENDING_PERMISSION",
                         "blockers": [

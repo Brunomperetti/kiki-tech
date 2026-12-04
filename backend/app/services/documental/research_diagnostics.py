@@ -80,9 +80,26 @@ def summarize(db, rows):
                 except ValueError:
                     web_options = {"categories": []}
             taxonomy_candidates(fields, info, web_options)
-            pending = {r["field"] for r in [*info.get("held_fields", []), *info.get("held_claims", [])]}
-            outcome.update(web_sources_consulted=len(set(info["sources_consulted"])), commercial_fields_recovered=len(fields), fields_pending_validation=len(pending), held_claims=info.get("held_claims", []))
-            outcome.update(state="CITED_WEB_REVIEW", label=LABELS["CITED_WEB_REVIEW"], references_found=len(web["sources_consulted"]), sources_consulted=len(web["sources_consulted"]), cited_web_fields=list(web["fields"]), fiche_state="CITED_WEB_CANDIDATE", provider="OPENAI_WEB_SEARCH", web_usage=web["usage"], web_cost=web["cost"], original_archived=False)
+            from .commercial_claims import no_applicable
+            held = list({(r["field"], r.get("code"), r.get("text"), r.get("reason")): r for r in info.get("held_claims", [])}.values())
+            not_applicable = [r for r in held if no_applicable(r.get("text", ""))]
+            held = [r for r in held if r not in not_applicable]
+            pending = {r["field"] for r in [*info.get("held_fields", []), *held]}
+            references = {k: v for k, v in info.get("field_references", {}).items() if k in fields}
+            from .commercial_enrichment import suggest_categories
+            classification_candidates = suggest_categories(" ".join([row["expected_identity_v2"].get("product_name") or "", *[f["value"] for f in fields.values()]]), web_options.get("categories", []))
+            outcome.update(classification_candidates=[{**c, "state": "HUMAN_SELECTION_REQUIRED", "captured_at": web_options.get("captured_at"), "basis": "Identidad de catálogo y fragmentos comerciales respaldados; clasificación editorial, no hecho del fabricante"} for c in classification_candidates])
+            outcome.update(commercial_values={k: f["value"] for k, f in fields.items()}, field_references=references,
+                stored_cited_web_fields=sorted(web["fields"]), held_fields=info.get("held_fields", []),
+                pending_fields=sorted(pending), missing_information=info.get("missing", []),
+                not_applicable_candidates=[{**r, "status": "DECLARED_NOT_APPLICABLE_UNVERIFIED"} for r in not_applicable],
+                classification={k: f.get("taxonomy_validation") for k, f in fields.items() if k in {"category", "subcategory"}},
+                held_claims_count=len(held), not_applicable_count=len(not_applicable),
+                review_only_candidates={k: v for k, v in info.get("field_references", {}).items() if k not in fields},
+                normalization_warnings=info.get("normalization_warnings", []), excluded_sources=info.get("excluded_sources", []),
+                count_scope="VALIDATED_WEB_PROPOSALS", original_response_available=bool(web.get("generated_content")))
+            outcome.update(web_sources_consulted=len(set(info["sources_consulted"])), commercial_fields_recovered=len(fields), fields_pending_validation=len(pending), held_claims=held)
+            outcome.update(state="CITED_WEB_REVIEW", label=LABELS["CITED_WEB_REVIEW"], references_found=len(web["sources_consulted"]), sources_consulted=len(web["sources_consulted"]), cited_web_fields=sorted(fields), fiche_state="CITED_WEB_CANDIDATE", provider="OPENAI_WEB_SEARCH", web_usage=web["usage"], web_cost=web["cost"], original_archived=False)
     for outcome, row in zip(result, rows):
         meta = row.get("automation", {})
         native = meta.get("openai_research") or meta.get("openai_diagnostic") or {}

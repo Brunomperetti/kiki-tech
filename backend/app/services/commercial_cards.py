@@ -113,6 +113,7 @@ def card_proposals(facts, *, enhanced=False):
             for word in title.split()
         )
         title = title[:1].upper() + title[1:]
+    title = commercial_title(title, None)
     if not title:
         return proposals, missing
     if presentation and not distinct_presentation:
@@ -284,21 +285,14 @@ def card(flow, row, catalog=None, *, budget_checked=False):
                 "evidence_ids": ["api:" + eid + ":product_name"],
                 "clauses": [value],
             }
-    if web_info and editorial:
+    if web_info:
         from .documental import commercial_claims
         # A catalogue-name/documentary fallback must not reintroduce a held
         # clinical claim into the automatic pre-review commercial proposal.
-        for field in list(proposed):
-            candidate = proposed[field]
-            if field not in {"title","short_title","short_description","description","details","seo_title","seo_description","seo_keywords"} or not isinstance(candidate.get("value"), str):
-                continue
-            value, fragments, held = commercial_claims.separate(candidate["value"], field, candidate.get("citations", []))
-            if held:
-                web_info.setdefault("held_claims", []).extend(held)
-                if value:
-                    candidate.update(value=value, clauses=[f["text"] for f in fragments])
-                else:
-                    proposed.pop(field)
+        commercial_claims.filter_candidates(proposed, web_info.setdefault("held_claims", []))
+        # Deterministic composition consumes only these independently safe fields.
+        from .documental.commercial_editorial_composition import compose
+        compose(proposed)
     if web_info:
         # Do not mask a missing researched description with the deterministic
         # catalogue-name fallback. Existing saved content is never erased.
@@ -317,7 +311,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     categories = category_suggestions(fields, facts, options, flow.db)["candidates"]
     suggested_editorially = False
     if enhanced and not categories and not fields.get("category") and not fields.get("subcategory"):
-        categories = suggest_categories(source.get("product_name"), options["categories"])
+        categories = suggest_categories(" ".join([source.get("product_name") or "", *[f["value"] for f in proposed.values() if isinstance(f.get("value"), str)]]), options["categories"])
         suggested_editorially = bool(categories)
     suggestion = [c["id"] for c in categories] if len(categories) in (1, 2) else []
     if len(suggestion) == 2:
@@ -360,7 +354,7 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         # Expose only already archived resources, never download a new image
         # or grant its use. Existing media rights workflow stays authoritative.
         media_candidates = [
-            {k: m.get(k) for k in ("kind", "url", "source_url", "authorization")}
+            {k: m.get(k) for k in ("kind", "url", "source_url", "authorization", "ecomm_id", "presentation", "document_id", "document_version", "original_sha256", "origin", "blockers", "identity_status", "discovery_status")}
             for m in candidates(research, item)
             if m.get("origin") in {"ARCHIVED_PRODUCT_JSONLD", "ARCHIVED_PRODUCT_METADATA"}
         ][:8]
@@ -426,6 +420,8 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     links = linked_products(flow.db, str(get_settings().tiendanube_store_id), eid)
     tag_suggestion = ""
     tag_suggestion = (web_fields.get("seo_keywords") or {}).get("value", "") if editorial.get("state") in {"COMPLETED", "RECOVERED_CANDIDATES"} else suggested_tags(fields)
+    from .documental.commercial_claims import separate
+    tag_suggestion = separate(tag_suggestion, "seo_keywords", [])[0]
     return {
         "ecomm_id": eid,
         "web_research": web_info,
