@@ -32,10 +32,16 @@ def fingerprint(value):
 
 
 def quantity(value):
-    found = re.findall(
-        r"\b(?:pack\s*(?:de\s*)?x?|combo\s*x?|x)\s*(\d+)\b", str(value).casefold()
-    )
-    return int(found[0]) if len(set(found)) == 1 else None
+    text = str(value).casefold()
+    # Weight/volume presentation ("x 150 g") is not a sale-unit count.
+    # Counted multipliers and explicit packs use the existing measure parser.
+    from document_reader.product_measures import sale_quantities
+    counted = sale_quantities(text)
+    text = re.sub(r"\bx\s*\d+(?:[.,]\d+)?\s*(?:kilogramos?|kg|gramos?|grs?|g|mililitros?|ml|cc|litros?|lts?|l)\b", " ", text)
+    found = counted | {int(n) for n in re.findall(
+        r"\b(?:pack\s*(?:de\s*)?x?|combo\s*x?|x)\s*(\d+)\b", text
+    )}
+    return next(iter(found)) if len(found) == 1 else None
 
 
 def row_key(channel, row):

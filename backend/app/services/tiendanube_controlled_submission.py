@@ -252,7 +252,8 @@ def _manual_review(db, session, ecomm_id):
     title = fields.get("title", "") + " " + fields.get("presentation", "")
     if variant_conflict(source_name, sku, title, sku) or (quantity(title) or 1) != (quantity(source_name) or 1):
         blockers.append("La presentación o cantidad de la ficha difiere de la variante Ecomm-App.")
-    if re.search(r"\b(?:pack|combo)\b", title + " " + source_name, re.IGNORECASE) or (quantity(title) or 1) != 1:
+    from document_reader.product_measures import sale_quantities
+    if re.search(r"\b(?:pack|combo)\b", title + " " + source_name, re.IGNORECASE) or sale_quantities(title + " " + source_name) or (quantity(title) or 1) != 1:
         blockers.append("Un pack o combo necesita validación específica; no se creará como unidad individual.")
     codes = [source.get("gtin_raw"), source.get("barcode")]
     codes = [code for code in codes if code]

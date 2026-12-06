@@ -67,6 +67,8 @@ export function CommercialResourceReview({
     {},
   );
   const [validUntil, setValidUntil] = useState("");
+  const [manualURL, setManualURL] = useState(""), [manualAlt, setManualAlt] = useState("");
+  const [manualKind, setManualKind] = useState<"IMAGE"|"VIDEO">("IMAGE"), [manualDoc,setManualDoc] = useState("");
   const root = `/api/ecomm-app/workspace/commercial-flow/${jobId}`;
   async function api(path: string, body?: unknown) {
     const r = await request(
@@ -223,6 +225,24 @@ export function CommercialResourceReview({
         )}
       {data && loadedFingerprint === cardFingerprint && (
         <>
+          <details className="commercial-citations"><summary>Incorporar imagen o video manualmente</summary>
+            <p>Registrá el recurso exacto y su procedencia. No se descarga ni queda autorizado. Si falta el original del permiso, incorporalo en «Fuentes y documentación guardada» de esta misma ficha.</p>
+            <label>URL del recurso manual<input type="url" value={manualURL} onChange={e=>setManualURL(e.target.value)} /></label>
+            <label>Descripción del recurso manual<input value={manualAlt} maxLength={180} onChange={e=>setManualAlt(e.target.value)} /></label>
+            <label>Tipo de recurso manual<select value={manualKind} onChange={e=>setManualKind(e.target.value as "IMAGE"|"VIDEO")}><option value="IMAGE">Imagen</option><option value="VIDEO">Video HTTPS</option></select></label>
+            <label>Documento de procedencia manual<select value={manualDoc} onChange={e=>setManualDoc(e.target.value)}><option value="">Elegí un documento del producto exacto</option>{data.documents.filter(d=>d.identity_compatible).map(d=><option key={d.id} value={d.id}>{d.title}</option>)}</select></label>
+            <button disabled={busy || disabled || !manualURL || !manualAlt || !manualDoc} onClick={()=>void run(async()=>{
+              const url = new URL(manualURL);
+              if(url.protocol!=="https:" || url.username || url.password) throw new Error("Usá una URL HTTPS pública sin credenciales");
+              const source = data.documents.find(d=>d.id===manualDoc && d.identity_compatible);
+              if(!source || !window.confirm("¿Registrar el recurso como pendiente de identidad y permiso comercial, sin descargarlo?")) return;
+              const path=`/api/ecomm-app/workspace/${id}`, current=await api(path);
+              if(current.version!==data.workspace_version) throw new Error("La ficha cambió: actualizá antes de incorporar el recurso");
+              if(current.fields.media.some((r:Asset)=>r.url===url.href && r.kind===manualKind)) throw new Error("El recurso ya está incorporado");
+              await api(path,{fields:{...current.fields,media:[...current.fields.media,{url:url.href,kind:manualKind,alt:manualAlt,source_url:source.source_url}]}, status:"DRAFT",expected_version:current.version});
+              setManualURL("");setManualAlt("");await load();await onChanged();
+            })}>Registrar recurso pendiente</button>
+          </details>
           {!data.candidates.length && !data.entries.length && (
             <p>
               No hay recursos del producto exacto en los documentos disponibles.

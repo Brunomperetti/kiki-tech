@@ -57,7 +57,7 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
     await expect(research.getByTestId("web-not-applicable")).toContainText("Declaración del modelo, no decisión aprobada");
     await expect(research).toContainText("missing: formato alternativo normalizado");
     await expect(research).toContainText("Documento específico pendiente");
-    await expect(research.getByTestId("web-research-coverage")).toContainText("12 fuentes web consultadas");
+    await expect(research.getByTestId("web-research-coverage")).toContainText("12 referencias web informadas");
     await research.getByTestId("held-web-claims").locator(":scope > summary").click();
     await expect(research.getByTestId("held-web-claims")).toContainText("Ayuda a las articulaciones");
     await expect(research.getByTestId("held-web-claims")).toContainText("Declaración vigente de alérgenos");

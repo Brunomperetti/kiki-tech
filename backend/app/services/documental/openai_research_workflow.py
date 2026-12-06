@@ -308,6 +308,7 @@ def proposals(row, source):
             reason = reason or web.role_problem(key, value)
         if not value:
             reason = "Sin afirmaciones comerciales independientes; requiere evidencia reforzada"
+        web.claims.preserve_traces(fragments,field.get("fragments",[]))
         field.update(value=value, fragments=fragments, clauses=[p["text"] for p in fragments])
         if pending:
             held.append({"field": key, "reason": "Afirmaciones críticas separadas del resultado guardado", "partial": bool(value)})
@@ -320,11 +321,15 @@ def proposals(row, source):
         if web.claims.no_applicable(claim.get("text", "")):
             claim["status"] = "DECLARED_NOT_APPLICABLE_UNVERIFIED"
     from .commercial_editorial_composition import compose
-    compose(safe)
+    editorial_warnings = compose(safe, held_claims)
+    from .commercial_editorial_composition import assess
+    quality = assess(safe, [*held_claims, *held], editorial_warnings)
+    from .research_diagnostics import reference_statistics
+    accounting = reference_statistics(result, safe)
     eligible = safe if fresh and current and row["state"] != "RUNNING" else {}
     # Cache consumers retain another job's receipt; the endpoint requires ownership.
     reprocessable = bool(result.get("generated_content")) and not row.get("automation", {}).get("openai_cache_reused", False)
-    return deepcopy(eligible), {"response_id": result["response_id"], "model": result["model"], "researched_at": result["researched_at"], "provenance": result["provenance"], "identity": result["identity"], "identity_validation": result["identity_validation"], "editorial": deepcopy(editorial) if editorial else None, "content_policy": web.claims.POLICY, "content_revalidated_from_stored": result.get("content_revalidated_from_stored", False), "normalization_warnings": result.get("normalization_warnings", []), "excluded_sources": result.get("excluded_sources", []), "stored_response_reprocess_available": reprocessable, "held_claims": held_claims, "citation_kind": result.get("citation_kind", "NATIVE_URL_CITATION"), "stored_response_revalidated": result.get("stored_response_revalidated", False), "field_references": {k: {"value": f["value"], "kind": f.get("citation_kind", "NATIVE_URL_CITATION"), "references": f.get("reference_matches", []), "fragments": f.get("fragments", [])} for k, f in safe.items()}, "usage": result["usage"], "cost": result["cost"], "sources_consulted": result["sources_consulted"], "held_fields": held, "contradictions": result["contradictions"], "missing": result["missing"], "original_archived": False, "fresh": fresh, "synthetic": result.get("synthetic", False), "cache_reused": row.get("automation", {}).get("openai_cache_reused", False), "fingerprint": digest(result)}
+    return deepcopy(eligible), {"response_id": result["response_id"], "model": result["model"], "researched_at": result["researched_at"], "provenance": result["provenance"], "identity": result["identity"], "identity_validation": result["identity_validation"], "editorial": deepcopy(editorial) if editorial else None, "content_policy": web.claims.POLICY, "content_revalidated_from_stored": result.get("content_revalidated_from_stored", False), "normalization_warnings": result.get("normalization_warnings", []), "excluded_sources": result.get("excluded_sources", []), "stored_response_reprocess_available": reprocessable, "held_claims": held_claims, "citation_kind": result.get("citation_kind", "NATIVE_URL_CITATION"), "stored_response_revalidated": result.get("stored_response_revalidated", False), **accounting, "quality": quality, "editorial_warnings": editorial_warnings, "field_references": {k: {"value": f["value"], "kind": f.get("citation_kind", "NATIVE_URL_CITATION"), "references": f.get("reference_matches", []), "fragments": f.get("fragments", [])} for k, f in safe.items()}, "usage": result["usage"], "cost": result["cost"], "sources_consulted": result["sources_consulted"], "held_fields": held, "contradictions": result["contradictions"], "missing": result["missing"], "original_archived": False, "fresh": fresh, "synthetic": result.get("synthetic", False), "cache_reused": row.get("automation", {}).get("openai_cache_reused", False), "fingerprint": digest(result)}
 
 
 def promote(flow, job_id, expected_version, target, reason):
@@ -421,7 +426,10 @@ def revalidate_stored(flow, job_id, eid, expected_revision):
     try:
         result = web.validate_response(raw, row["expected_identity_v2"], expected_model=receipt["model"], max_tool_calls=receipt.get("reservation", {}).get("tool_calls_reserved", 4))
         # Revalidation is not a new observation or a refresh of source freshness.
-        result.update(researched_at=receipt["finished_at"], cost=deepcopy(receipt.get("cost", {"usd": None, "kind": "UNKNOWN"})), synthetic=bool((row["automation"].get("openai_diagnostic") or {}).get("synthetic") or (row["automation"].get("openai_research") or {}).get("synthetic") or (receipt.get("result") or {}).get("synthetic")), stored_response_revalidated=True)
+        # A successful receipt already has its research timestamp. Completion of
+        # bookkeeping can be later; replay must not renew even milliseconds.
+        original_researched_at = (receipt.get("result") or {}).get("researched_at") or receipt["finished_at"]
+        result.update(researched_at=original_researched_at, cost=deepcopy(receipt.get("cost", {"usd": None, "kind": "UNKNOWN"})), synthetic=bool((row["automation"].get("openai_diagnostic") or {}).get("synthetic") or (row["automation"].get("openai_research") or {}).get("synthetic") or (receipt.get("result") or {}).get("synthetic")), stored_response_revalidated=True)
         event.update(state="COMPLETED", result=result)
         _attach(target, record.source, result, reused=True, offline=True)
         _recover_editorial(flow, target)

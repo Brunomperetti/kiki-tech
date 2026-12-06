@@ -50,7 +50,14 @@ def install(application, settings):
         calls.append(method)
         root = "/2025-03/123"
         if method == "GET" and path == root + "/categories":
-            return [{"id": 10, "name": {"es": "Dietética de prueba"}, "parent": None}, {"id": 11, "name": {"es": "Semillas de prueba"}, "parent": 10}]
+            categories = [{"id": 10, "name": {"es": "Dietética de prueba"}, "parent": None}, {"id": 11, "name": {"es": "Semillas de prueba"}, "parent": 10}]
+            from pathlib import Path
+            mode = Path("/runtime/enrichment-mode")
+            if mode.is_file() and mode.read_text().strip()=="offline-evidence-ai":
+                import json
+                original=json.loads((Path(__file__).resolve().parents[1]/"tests/fixtures/commercial_quality/turron-diagnostics-authentic-post261.json").read_text())["items"][0]
+                categories.extend({"id":c["id"],"name":{"es":c["name"]},"parent":c["parent"]} for c in original["classification_candidates"])
+            return categories
         if method == "GET" and path == root + "/locations":
             return [{"id": "loc-a", "name": "Depósito sintético A"}, {"id": "loc-b", "name": "Depósito sintético B"}]
         if path.startswith(root + "/products/"):

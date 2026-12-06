@@ -146,6 +146,7 @@ def test_reuse_saved_copy_keeps_identical_support_without_another_paid_call(engi
         monkeypatch.setattr(editorial.evidence_ai, "call_openai", lambda *_: pytest.fail("Paid copy forbidden"))
         replayed = workflow.revalidate_stored(flow, job["id"], IDENT, copied["revision"])
         assert replayed["items"][0]["automation"]["openai_research"]["synthetic"]
+        assert replayed["items"][0]["automation"]["openai_research"]["researched_at"] == research["items"][0]["automation"]["openai_research"]["researched_at"]
         copy = replayed["items"][0]["automation"]["editorial"]
         assert copy["state"] == "COMPLETED" and copy["revalidated_from_stored"]
         if changed_reference:
