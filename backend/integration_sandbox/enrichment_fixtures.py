@@ -122,7 +122,7 @@ def install_web_research(config):
             data["fields"]["description"]["text"] += " Ayuda a las articulaciones. Con 60% de almendras. Envase individual identificado en la referencia."
             data["fields"]["seo_keywords"]["text"] += ", sin gluten"
             data["missing"] = {"nutrition": "Documento específico pendiente", "certifications": "Sin evidencia vigente"}
-            data["technical_candidates"] = {"allergens": {"text": "Puede contener trazas de maní.", "citations": data["fields"]["description"]["citations"]}}
+            data["technical_candidates"] = {"allergens": {"text": "Puede contener trazas de maní.", "citations": data["fields"]["description"]["citations"]}, "dosage": {"text": "No aplica", "citations": data["fields"]["description"]["citations"]}}
             result["output"][1]["content"][0]["text"] = json.dumps(data, ensure_ascii=False)
             result["output"][0]["action"]["sources"].extend({"type": "url", "url": f"https://specialist.example.org/synthetic-source-{n}"} for n in range(1, 12))
             result["output"][1]["content"][0]["annotations"] = []

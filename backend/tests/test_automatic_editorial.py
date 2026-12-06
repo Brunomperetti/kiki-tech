@@ -226,7 +226,10 @@ def test_catalogue_fallback_cannot_reintroduce_held_health_claim(engine,config,m
             return proposed,missing
         monkeypatch.setattr(commercial_cards,'card_proposals',fallback)
         preview=cards(flow,job['id'])['items'][0]
-        assert 'short_description' not in preview['changes']
+        assert all('articulaciones' not in f['value'] for f in preview['changes'].values())
+        if 'short_description' in preview['changes']:
+            assert 'api:fixture' not in preview['changes']['short_description']['evidence_ids']
+            assert preview['changes']['short_description']['citations']
         assert any(h['code']=='HEALTH_PURPOSE' for h in preview['web_research']['held_claims'])
 
 

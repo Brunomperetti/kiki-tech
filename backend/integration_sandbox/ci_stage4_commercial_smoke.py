@@ -521,7 +521,17 @@ class Stage4Commercial(unittest.TestCase):
             states = list(pool.map(lambda _: reserve(), range(2)))
         self.assertEqual(sorted(states), ["BLOCKED", "RESERVED"])
 
+    def test_unified_commercial_flow_one_variant_background_and_restart(self):
+        self._unified_commercial_flow(1)
+
+    def test_unified_commercial_flow_five_variants_background_and_restart(self):
+        self._unified_commercial_flow(5)
+
     def test_unified_commercial_flow_twenty_variants_background_and_restart(self):
+        self._unified_commercial_flow(20)
+
+    def _unified_commercial_flow(self, count):
+        ids = self.ids[:count]
         from unittest.mock import patch
         from sqlalchemy.orm import Session
         from app.services.commercial_flow import CommercialFlow, CommercialFlowRunner
@@ -539,12 +549,12 @@ class Stage4Commercial(unittest.TestCase):
         def make(db, user):
             return CatalogAutomation(db, user, NoProvider(), "fabricante-sintetico.invalid")
         with Session(self.engine) as db:
-            for ident in self.ids:
+            for ident in ids:
                 seed_document(db, self.actor, ident)
         with patch("app.services.commercial_flow.automation", make), patch("app.services.commercial_flow.get_settings", lambda: config):
             with Session(self.engine) as db:
                 flow = CommercialFlow(db, actor)
-                created = flow.create(str(uuid4()), self.ids, background=True)
+                created = flow.create(str(uuid4()), ids, background=True)
                 paused = flow.control(created["id"], created["revision"], "pause")
             runner = CommercialFlowRunner(lambda: Session(self.engine))
             self.assertFalse(runner.tick())
@@ -553,21 +563,21 @@ class Stage4Commercial(unittest.TestCase):
                 flow.control(created["id"], paused["revision"], "resume")
             # Destroy/recreate the runner between steps: no browser and no
             # in-process checkpoint is needed to resume the same database job.
-            for _ in range(20):
+            for _ in range(count):
                 self.assertTrue(CommercialFlowRunner(lambda: Session(self.engine)).tick())
             self.assertFalse(runner.tick())
             with Session(self.engine) as db:
                 flow = CommercialFlow(db, actor)
                 result = flow.detail(created["id"])
-                self.assertEqual(result["total"], 20)
+                self.assertEqual(result["total"], count)
                 self.assertEqual(result["search_requests"], 0)
                 self.assertEqual(result["automatic_fact_approvals"], 0)
                 self.assertFalse(any(r["state"] in {"PENDING", "RUNNING"} for r in result["items"]))
                 review = flow.inspect(created["id"])
-                self.assertEqual(len(review["items"]), 20)
+                self.assertEqual(len(review["items"]), count)
                 self.assertTrue(all(not r.get("blocked") for r in review["items"]), review["items"])
                 self.assertTrue(all(r["coverage"]["total_fields"] == 18 for r in review["items"]))
-                self.assertTrue(all(db.get(Dossier, ident).facts for ident in self.ids))
+                self.assertTrue(all(db.get(Dossier, ident).facts for ident in ids))
                 from sqlalchemy import event, select
                 from app.database.models import CatalogSnapshot
                 from time import perf_counter
@@ -584,9 +594,9 @@ class Stage4Commercial(unittest.TestCase):
                     large = flow.inspect(created["id"])
                 finally:
                     event.remove(self.engine, "before_cursor_execute", trace)
-                self.assertEqual(len(large["items"]),20)
+                self.assertEqual(len(large["items"]),count)
                 self.assertFalse(any(r.get("blocked") for r in large["items"]))
-                print(f"PG18 UNIFIED FLOW catalogue=3200 selected=20 SELECTs={len(selects)} seconds={perf_counter()-started:.3f} provider_calls=0", flush=True)
+                print(f"PG18 UNIFIED FLOW catalogue=3200 selected={count} SELECTs={len(selects)} seconds={perf_counter()-started:.3f} provider_calls=0", flush=True)
 
     def test_registered_reference_converts_in_place_and_reuses_original_pg18(self):
         from sqlalchemy.orm import Session

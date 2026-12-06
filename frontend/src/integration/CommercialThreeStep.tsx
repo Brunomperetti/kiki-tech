@@ -47,6 +47,7 @@ type Card = {
   changes: Record<string, { value: unknown }>;
   field_comparisons?: Record<string, {operation: string; origin?: string; current: unknown; proposed: unknown; evidence_ids: string[]; requires_explicit_choice: boolean; rejected: boolean}>;
   missing_fields: string[];
+  editorial_warnings?: Array<{field: string; reason: string}>;
   category_options: { id: number; name: string; parent: number | null }[];
   category_suggestion_ids: number[];
   tag_suggestion?: string;
@@ -977,6 +978,7 @@ export function CommercialThreeStep({
                 {row.missing_fields.length} datos pendientes · Se puede enviar
                 una ficha parcial como producto oculto.
               </p>
+              {!!row.editorial_warnings?.length && <details className="commercial-citations"><summary>Redacción pendiente de contenido específico</summary>{row.editorial_warnings.map((r,i) => <p key={i}>{r.field}: {r.reason}</p>)}</details>}
               {row.pending_send.map((reason) => (
                 <p className="commercial-missing" key={reason}>
                   {reason}

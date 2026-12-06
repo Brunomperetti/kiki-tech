@@ -45,9 +45,8 @@ def context(service, row, config):
     from .commercial_enrichment import suggest_categories, normalized_words
     commercial_text = ' '.join([row['expected_identity_v2'].get('product_name') or '', *[f['value'] for f in fields.values()]])
     chosen = suggest_categories(commercial_text, options['categories'])
-    packaging = {'capsula','comprimido','sobre','pack','combo','barra','tableta','caja','frasco','botella','unidad','envase'}
-    if chosen and not (normalized_words(chosen[-1]['name']) & normalized_words(commercial_text) - packaging):
-        chosen = []
+    # The shared matcher already excludes packaging-only and ambiguous matches.
+    # Requiring a literal label here would discard valid commercial families.
     if not chosen:
         roots = [c for c in options['categories'] if not c.get('parent') and normalized_words(c['name']) and normalized_words(c['name']) <= normalized_words(commercial_text)]
         chosen = roots if len(roots) == 1 else []
@@ -140,6 +139,28 @@ def validate(generated, ctx, identity):
     return accepted, held
 
 
+
+def deterministic_copy(ctx, identity):
+    """Use the established validator; incomplete recipes keep the paid path."""
+    from .commercial_editorial_composition import compose
+    fields = deepcopy(ctx['fields'])
+    compose(fields)
+    if not evidence_ai.COPY_FIELDS <= fields.keys():
+        return None
+    generated = {}
+    from document_reader.product_identity import tokens
+    for key in evidence_ai.COPY_FIELDS:
+        value = fields[key]['value']
+        scope = evidence_ai.SCOPE[key]
+        allowed = None if scope is None else scope | {key}
+        ids = [c['id'] for c in ctx['candidates'] if (allowed is None or c['field'] in allowed)
+               and set(tokens(c['value'])) - evidence_ai.CONNECTORS
+               and set(tokens(c['value'])) <= set(tokens(value)) | evidence_ai.CONNECTORS]
+        generated[key] = {'value': value, 'evidence_ids': ids}
+    checked, held = validate(generated, ctx, identity)
+    return checked if evidence_ai.COPY_FIELDS <= checked.keys() and not held else None
+
+
 def step(service, ident, revision, *, client=None):
     from . import openai_research_workflow as webflow
     config = webflow.settings()  # Same explicit research authorization; no fake approvals.
@@ -190,6 +211,21 @@ def step(service, ident, revision, *, client=None):
             meta.update(state='UNCERTAIN', reason='Existe un comprobante previo no completado; no se repite')
             row.update(state='BLOCKED')
         service.queue._update(job, rows, 'EDITORIAL_CACHE_OR_RECEIPT_REUSED_NO_CALL')
+        return service.detail(ident)
+    deterministic = deterministic_copy(ctx, row['expected_identity_v2']) if client is None else None
+    if deterministic:
+        finished = now().isoformat()
+        receipt = {'state':'COMPLETED', 'policy':POLICY, 'method':'DETERMINISTIC_NO_PROVIDER', 'input_pin':ctx['pin'],
+            'ecomm_id':row['ecomm_id'], 'job_id':job.id, 'research_response_id':ctx['research']['response_id'],
+            'researched_at':ctx['research']['researched_at'], 'input_candidates':deepcopy(ctx['candidates']),
+            'workspace_version':ctx['workspace_version'], 'claim_policy':claims.POLICY,
+            'authorized_by':row['automation']['commercial_flow']['authorized_by'], 'finished_at':finished,
+            'fields':{**deepcopy(ctx['fields']), **deterministic}, 'held':[],
+            'usage':{'prompt_tokens':0, 'completion_tokens':0, 'provider_requests':0},
+            'cost':{'usd':'0', 'kind':'NO_PROVIDER_REQUEST_NOT_AN_INVOICE'}, 'synthetic':ctx['research'].get('synthetic',False)}
+        service.db.add(CatalogSnapshot(source=source,payload=[receipt]))
+        attach(row, source, receipt)
+        service.queue._update(job, rows, 'EDITORIAL_DETERMINISTIC_NO_PROVIDER_NO_APPROVAL')
         return service.detail(ident)
     receipt = {'state': 'RESERVED', 'policy': POLICY, 'input_pin': ctx['pin'], 'ecomm_id': row['ecomm_id'], 'job_id': job.id,
                'research_response_id': ctx['research']['response_id'], 'researched_at': ctx['research']['researched_at'],
@@ -255,6 +291,6 @@ def step(service, ident, revision, *, client=None):
 def attach(row, source, receipt, *, reused=False):
     row['automation']['editorial'] = {'state': 'COMPLETED', 'receipt': source, 'input_pin': receipt['input_pin'],
                                     'fields': deepcopy(receipt['fields']), 'held': receipt['held'], 'usage': receipt['usage'],
-                                    'cost': receipt['cost'], 'cache_reused': reused, 'synthetic': receipt['synthetic'], 'policy': POLICY}
+                                    'cost': receipt['cost'], 'method': receipt.get('method','OPENAI_REDACTION'), 'cache_reused': reused, 'synthetic': receipt['synthetic'], 'policy': POLICY}
     row.update(state='ALREADY_PRESENT', error=None, claim_token=None, claim_until=None, next_action='REVIEW_EDITORIAL_CANDIDATES')
     row['processing'] = {**_processing(row), 'phase': 'EDITORIAL_READY', 'retryable': False, 'error_code': None}
