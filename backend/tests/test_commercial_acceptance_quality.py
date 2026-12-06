@@ -249,3 +249,17 @@ def test_extracted_attributes_never_drop_qualifiers_across_details_or_seo(qualif
     for row in fields.values():
         if 'textura cremosa' in row['value'].lower() or 'consistencia firme' in row['value'].lower():
             assert condition in row['value'].lower()
+
+
+@pytest.mark.parametrize('generated,expected',[
+ ('Textura cremosa.',False),
+ ('Adquiere una textura cremosa.',False),
+ ('Adquiere una textura cremosa al calentarse.',True),
+ ('Adquiere una textura cremosa al calentarse. Presentación de 150 g.',True),
+])
+def test_ai_copy_cannot_remove_a_condition_even_when_all_words_are_cited(generated,expected):
+    from app.services.documental.automatic_editorial import validate
+    candidate={'id':'web:conditional:0','field':'product_description','value':'Adquiere una textura cremosa al calentarse. Presentación de 150 g.', 'state':'CANDIDATE','verified':False,'citations':['https://maker.example.org/exact'],'reference_matches':[]}
+    ctx={'candidates':[candidate],'research':{'response_id':'resp_synthetic'}}
+    accepted,_=validate({'description':{'value':generated,'evidence_ids':[candidate['id']]}},ctx,{'product_name':'Crema','variant_description':'150 g'})
+    assert ('description' in accepted)==expected

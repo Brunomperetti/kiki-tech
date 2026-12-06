@@ -118,6 +118,14 @@ def validate(generated, ctx, identity):
                 for clause in claims.split(value,key):
                     if not negation.search(clause) and not (set(tokens(clause))-evidence_ai.CONNECTORS) <= positive_words:
                         raise ValueError('Una afirmación positiva utiliza palabras de un respaldo negativo')
+            # Qualifiers belong to the assertion, not just its word inventory.
+            # A source saying "creamy when heated" cannot support "creamy".
+            conditional = re.compile(r'\b(?:si|cuando|mientras|salvo|excepto|seg[uú]n|depende|durante|bajo|solamente|s[oó]lo)\b|\bal\s+\w+(?:ar|er|ir)(?:se)?\b|\b(?:antes|despu[eé]s)\s+de\b', re.I)
+            def scoped(text):
+                return ' '.join(text.casefold().split()).rstrip('. ')
+            conditions = {scoped(c) for s in sources for c in claims.split(s['value'], key) if conditional.search(c)}
+            if conditions and not conditions <= {scoped(c) for c in claims.split(value, key)}:
+                raise ValueError('La redacción eliminó una condición o restricción del respaldo')
             urls = list(dict.fromkeys(u for s in sources for u in s['citations']))
             _, fragments, critical = claims.separate(value, key, urls)
             from app.services.ecomm_ai_editor_service import _needs_pack_verification
