@@ -87,6 +87,7 @@ def create_sandbox_app(*, autonomous=False, connections=False, production_compat
 
     @asynccontextmanager
     async def synthetic_lifespan(app):
+        from pathlib import Path
         if production_compat:
             # Explicit, disposable-only legacy structure preparation after preflight.
             from app.database.models import Base
@@ -100,6 +101,9 @@ def create_sandbox_app(*, autonomous=False, connections=False, production_compat
                 with SessionLocal() as db:
                     current = db.scalar(select(CatalogSnapshot).where(CatalogSnapshot.source == STAGE_SOURCE))
                     already_seeded = bool(current and current.payload == capture())
+                    if current and Path('/runtime/enrichment-mode').is_file() and Path('/runtime/enrichment-mode').read_text().strip()=='offline-evidence-ai':
+                        from .enrichment_fixtures import acceptance_capture
+                        already_seeded = already_seeded or current.payload == acceptance_capture(capture())
                 if not already_seeded:
                     seed(SessionLocal)
             else:
@@ -143,7 +147,6 @@ def create_sandbox_app(*, autonomous=False, connections=False, production_compat
                 from .stage4_fixtures import initialize, install_automation
                 initialize(SessionLocal)
                 install_automation(app)
-                from pathlib import Path
                 tn_test = Path("/runtime/tn-submission-mode")
                 if tn_test.exists() and tn_test.read_text().strip() == "offline-hidden-only":
                     from .tiendanube_submission_fixture import install

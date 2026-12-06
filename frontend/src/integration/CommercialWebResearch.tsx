@@ -1,4 +1,7 @@
 export type WebResearch = {
+  source_accounting?: {provider_reported_urls: number; claim_associated_unique_urls: number; verified_web_sources: number; claim_associated_domains: number};
+  quality?: {state: string; fields: Record<string,{status:string; reasons:string[]}>; counts: Record<string,number>};
+  editorial_warnings?: Array<{field:string; reason:string}>;
   synthetic?: boolean; response_id: string; model: string; researched_at: string; fresh: boolean; cache_reused: boolean;
   usage: { input_tokens: number | null; output_tokens: number | null; search_calls: number; web_tool_calls: number };
   cost: { usd: string | null; kind: string; reason?: string };
@@ -17,11 +20,15 @@ export function CommercialWebResearch({ data, reprocess, disabled, originalDocum
   const notApplicable = (data.held_claims || []).filter(r => r.status === "DECLARED_NOT_APPLICABLE_UNVERIFIED");
   const held = (data.held_claims || []).filter(r => r.status !== "DECLARED_NOT_APPLICABLE_UNVERIFIED");
   return <details className="commercial-citations commercial-web-research" data-testid="openai-web-research">
-    <summary>Investigación web OpenAI · {data.sources_consulted.length} fuentes · {Object.keys(data.field_references || {}).length} campos comerciales · {data.failure ? "Intento sin propuesta válida" : data.fresh ? "Para revisar" : "Revisión vencida"}</summary>
+    <summary>Investigación web OpenAI · {data.sources_consulted.length} referencias informadas · {Object.keys(data.field_references || {}).length} campos comerciales · {data.failure ? "Intento sin propuesta válida" : data.fresh ? "Para revisar" : "Revisión vencida"}</summary>
     {data.editorial && <section data-testid="automatic-editorial"><b>Redacción editorial · {data.editorial.state === "COMPLETED" ? "Lista para revisión humana" : data.editorial.state === "PENDING" || data.editorial.state === "RUNNING" ? "En preparación" : "Requiere revisión"}</b><p>{data.editorial.method === "DETERMINISTIC_NO_PROVIDER" ? "Composición determinista con respaldo existente · sin nuevas solicitudes a OpenAI." : data.editorial.reason || "Candidatos redactados antes de aprobar; no son hechos verificados ni fichas aprobadas."}</p><p>Consumo de redacción separado: {data.editorial.usage?.prompt_tokens ?? "?"} tokens de entrada · {data.editorial.usage?.completion_tokens ?? "?"} de salida · {data.editorial.cache_reused ? "reutilizada sin nueva llamada" : "un intento como máximo"} · costo USD {data.editorial.cost?.usd ?? "no disponible"}.</p>{data.editorial.held?.map((h,i) => <p key={i}>{h.field}: {h.reason}</p>)}</section>}
     {data.failure && <p role="alert">{data.failure.code}: {data.failure.message}. No hay reintento pago automático.</p>}
     {data.synthetic && <p role="status"><b>PRUEBA SINTÉTICA · sin búsqueda web real ni consumo.</b></p>}
-    <p data-testid="web-research-coverage"><b>{data.sources_consulted.length} fuentes web consultadas · {Object.keys(data.field_references || {}).length} campos comerciales recuperados · {new Set([...(data.held_fields || []), ...held].map(r => r.field)).size} campos pendientes de validación</b></p>
+    <p data-testid="web-research-coverage"><b>{data.sources_consulted.length} referencias web informadas · {Object.keys(data.field_references || {}).length} campos comerciales recuperados · {new Set([...(data.held_fields || []), ...held].map(r => r.field)).size} campos pendientes de validación</b></p>
+    {data.source_accounting && <p data-testid="source-accounting">{data.source_accounting.provider_reported_urls} referencias informadas · {data.source_accounting.claim_associated_unique_urls} URLs únicas asociadas a afirmaciones · {data.source_accounting.verified_web_sources} fuentes web verificadas. Varias referencias de una misma URL no constituyen corroboración independiente.</p>}
+    <p>Los campos recuperados y pendientes pueden superponerse: un campo puede conservar afirmaciones útiles y tener otras retenidas.</p>
+    {data.quality && <details data-testid="commercial-quality"><summary>{data.quality.state === "PARTIAL" ? "Ficha comercial parcial" : "Candidatos para revisión humana"}</summary>{Object.entries(data.quality.fields).map(([name,f]) => <p key={name}>{name}: {f.status}{f.reasons.length ? ` · ${f.reasons.join(" · ")}` : ""}</p>)}</details>}
+    {data.editorial_warnings?.map((r,i)=><p key={i}>{r.field}: {r.reason}</p>)}
     <p>{originalDocuments} documentos originales archivados en esta ficha. Las fuentes web no se cuentan como originales.</p>
     {!!data.normalization_warnings?.length && <p>Formato recuperado: {data.normalization_warnings.join(" · ")}</p>}
     {!!data.excluded_sources?.length && <p>Fuentes excluidas del respaldo comercial (supermercados): {data.excluded_sources.join(" · ")}</p>}

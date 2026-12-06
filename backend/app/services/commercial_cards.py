@@ -293,9 +293,8 @@ def card(flow, row, catalog=None, *, budget_checked=False):
         # A catalogue-name/documentary fallback must not reintroduce a held
         # clinical claim into the automatic pre-review commercial proposal.
         commercial_claims.filter_candidates(proposed, web_info.setdefault("held_claims", []))
-        # Deterministic composition consumes only these independently safe fields.
-        from .documental.commercial_editorial_composition import compose
-        compose(proposed)
+        # Web fields already use the shared canonical composition projection;
+        # do not rewrite them a second time with unrelated catalogue fallbacks.
     if web_info:
         # Do not mask a missing researched description with the deterministic
         # catalogue-name fallback. Existing saved content is never erased.
@@ -311,6 +310,13 @@ def card(flow, row, catalog=None, *, budget_checked=False):
                 if isinstance(v.get("value"), str) and not commercial_claims.separate(v["value"], k, v.get("citations", []))[2]}
     compose(ordinary)
     proposed.update({k: v for k, v in ordinary.items() if k not in proposed})
+    if web_info and web_info.get("fresh"):
+        # Last shared boundary: no fallback may restore retained ingredient tags.
+        commercial_claims.filter_candidates(proposed, web_info.setdefault("held_claims", []))
+        web_fields = {k:v for k,v in proposed.items() if k in web_fields}
+        web_info["field_references"] = {k:{"value":v["value"],"kind":v.get("citation_kind","SEARCH_SOURCE_REFERENCE"),"references":v.get("reference_matches",[]),"fragments":v.get("fragments",[])} for k,v in web_fields.items()}
+        from .documental.commercial_editorial_composition import assess
+        web_info["quality"] = assess(web_fields,[*web_info.get("held_fields",[]),*web_info.get("held_claims",[])],web_info.get("editorial_warnings",[]))
     fields = deepcopy(saved["fields"])
     from .commercial_incremental import compare_fields, same
     comparisons = compare_fields(saved["fields"], proposed, prior_approval)
@@ -437,6 +443,10 @@ def card(flow, row, catalog=None, *, budget_checked=False):
     tag_suggestion = (web_fields.get("seo_keywords") or {}).get("value", "") if editorial.get("state") in {"COMPLETED", "RECOVERED_CANDIDATES"} else suggested_tags(fields)
     from .documental.commercial_claims import separate
     tag_suggestion = separate(tag_suggestion, "seo_keywords", [])[0]
+    if web_info:
+        tags = {"seo_keywords":{"value":tag_suggestion,"citations":[]}}
+        commercial_claims.filter_candidates(tags, web_info.setdefault("held_claims", []))
+        tag_suggestion = (tags.get("seo_keywords") or {}).get("value","")
     return {
         "ecomm_id": eid,
         "web_research": web_info,

@@ -57,6 +57,8 @@ def context(service, row, config):
                 key = 'subcategory' if item.get('parent') else 'category'
                 fields[key] = {**deepcopy(basis), 'value': item['name'], 'clauses': [item['name']], 'classification_candidate': True,
                                'taxonomy_validation': {'id': item['id'], 'approved': False, 'captured_at': options['captured_at']}}
+    from .commercial_editorial_composition import compose
+    compose(fields, deepcopy(result.get('held_claims', [])))
     candidates = []
     for key, f in fields.items():
         # None of these candidates is upgraded to an approved documentary fact.
@@ -103,9 +105,27 @@ def validate(generated, ctx, identity):
             negation = re.compile(r'\b(?:no|sin|excepto|ni|nunca|tampoco|salvo|excluye|excluidos?|excluidas?)\b', re.I)
             negative_sources = [s['value'] for s in sources if negation.search(s['value'])]
             if negative_sources or negation.search(value):
-                normalized_value = ' '.join(value.casefold().split())
-                if not negative_sources or any(' '.join(s.casefold().split()) != normalized_value for s in negative_sources):
+                def normalize(text):
+                    return ' '.join(text.casefold().split()).rstrip('. ')
+                clauses = {normalize(c) for c in claims.split(value,key)}
+                negative = {normalize(c) for s in negative_sources for c in claims.split(s,key) if negation.search(c)}
+                new_negative = {normalize(c) for c in claims.split(value,key) if negation.search(c)}
+                if not negative_sources or not negative <= clauses or not new_negative <= negative:
                     raise ValueError('La redacción modificó el alcance de una negación o excepción del respaldo')
+                from document_reader.product_identity import tokens
+                positive_sources=[c for source in sources for c in claims.split(source['value'],key) if not negation.search(c)]
+                positive_words=set().union(*(set(tokens(c)) for c in positive_sources)) - evidence_ai.CONNECTORS
+                for clause in claims.split(value,key):
+                    if not negation.search(clause) and not (set(tokens(clause))-evidence_ai.CONNECTORS) <= positive_words:
+                        raise ValueError('Una afirmación positiva utiliza palabras de un respaldo negativo')
+            # Qualifiers belong to the assertion, not just its word inventory.
+            # A source saying "creamy when heated" cannot support "creamy".
+            conditional = re.compile(r'\b(?:si|cuando|mientras|salvo|excepto|seg[uú]n|depende|durante|bajo|solamente|s[oó]lo)\b|\bal\s+\w+(?:ar|er|ir)(?:se)?\b|\b(?:antes|despu[eé]s)\s+de\b', re.I)
+            def scoped(text):
+                return ' '.join(text.casefold().split()).rstrip('. ')
+            conditions = {scoped(c) for s in sources for c in claims.split(s['value'], key) if conditional.search(c)}
+            if conditions and not conditions <= {scoped(c) for c in claims.split(value, key)}:
+                raise ValueError('La redacción eliminó una condición o restricción del respaldo')
             urls = list(dict.fromkeys(u for s in sources for u in s['citations']))
             _, fragments, critical = claims.separate(value, key, urls)
             from app.services.ecomm_ai_editor_service import _needs_pack_verification
@@ -135,6 +155,7 @@ def validate(generated, ctx, identity):
             accepted[key]['evidence_ids'] = ['web:' + ctx['research']['response_id'] + ':editorial:' + key]
         except (ValueError, KeyError):
             held.append({'field': key, 'reason': 'La redacción no conserva respaldo, seguridad, identidad o límites del canal'})
+    claims.filter_candidates(accepted, deepcopy(ctx['research'].get('held_claims',[])))
     held.extend(claims.avoid_repetition(accepted))
     return accepted, held
 

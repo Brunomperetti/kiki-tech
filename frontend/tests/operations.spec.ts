@@ -133,9 +133,12 @@ test("genera, edita, acepta y descarta IA simulada con confirmación e historial
     .getByRole("button", { name: "Generar propuesta simulada" })
     .click();
   await expect(panel).toContainText("plantilla local KIKI demo");
-  await panel
-    .getByLabel("Propuesta editable")
-    .fill("Descripción editorial aceptada en demostración.");
+  const editableProposal = panel.getByLabel("Propuesta editable");
+  // The generated record renders before its controlled draft is synchronized.
+  // Wait for that value before editing, rather than racing the mount effect.
+  await expect(editableProposal).toHaveValue(/propuesta editorial de demostración/);
+  await editableProposal.fill("Descripción editorial aceptada en demostración.");
+  await expect(editableProposal).toHaveValue("Descripción editorial aceptada en demostración.");
   await page.screenshot({
     path: `artifacts/ia-${info.project.name}.png`,
     scale: "css",

@@ -5,6 +5,8 @@ IDS = r"(?:91040(?:0[01][0-9]|020|09[1-3])|7518949)"
 # The chosen twenty IDs are 9104001 through 9104020; 9104000 is excluded.
 EXACT_IDS = frozenset(str(9104000 + n) for n in range(1, 21)) | {
     "9104091", "9104092", "9104093", "7518949",
+    # Explicit synthetic identities for the authentic-export reconstruction.
+    "9204149",
 }
 ROOT = "/api/ecomm-app/workspace/"
 

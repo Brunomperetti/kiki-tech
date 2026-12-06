@@ -35,7 +35,7 @@ def test_existing_long_description_does_not_prevent_short_copy_seo_and_tags():
     assert fields["description"]["value"] == before
     assert fields["short_description"]["value"] == "Turrón de Alicante de textura dura."
     assert (
-        fields["seo_description"]["value"] == "Envase individual identificado de 150 g."
+        fields["seo_description"]["value"] == "Envase individual identificado de 150 g. Textura dura."
     )
     assert (
         len(fields["seo_title"]["value"]) <= 70

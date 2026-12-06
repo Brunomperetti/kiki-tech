@@ -7,7 +7,7 @@ This classifies risk, not factual correctness or manufacturer/rights status.
 import re
 import unicodedata
 
-POLICY = "commercial-claims-v4"
+POLICY = "commercial-claims-v6"
 RULES = (
     ("UNCERTAIN", r"no hay evidencia|no (?:fue|est[aá]) verificad|sin respaldo|sin declarar|datos pendientes"),
     ("COMPOSITION", r"(?:\d+(?:[.,]\d+)?\s*%|\b\w+(?:\s+y\s+\w+)?\s+por ciento\b)|\b(?:ingredientes?|composici[oó]n|f[oó]rmula)\b|\b(?:elaborad[oa]|formulad[oa])\s+con\b|\ba base de\b|\bcontiene\s+(?!\d+(?:[.,]\d+)?\s*(?:unidades?|envases?|sobres?|c[aá]psulas?|comprimidos?|g|kg|ml|litros?)\s*[.!?]?\s*$)"),
@@ -47,25 +47,52 @@ def split(text, field):
     return [p.strip() for p in re.split(boundary, text) if p.strip()]
 
 
+def independent_parts(part):
+    """Recover only an unconditional prefix before an explicit technical clause.
+
+    Keep the complete technical tail (including its qualifiers) for review.
+    Never split a denial, condition, causal claim, allergen list or dosage.
+    Offsets/parent text make each extraction auditable; this is not verification.
+    """
+    boundary = re.search(r"(?<!\d),\s*(?=(?:elaborad[oa]|formulad[oa])\s+con\b|(?:que\s+)?contiene\b|(?:con\s+)?(?:un\s+)?\d+(?:[.,]\d+)?\s*%)", part, re.I)
+    if not boundary:
+        return [(part, 0, len(part))]
+    prefix = part[:boundary.start()].strip()
+    if re.search(r"\b(?:no|sin|si|aunque|salvo|excepto|solo|s[oó]lo|siempre|nunca|puede|podr[ií]a|seg[uú]n|gracias|debido|porque|pero|ni)\b", part, re.I):
+        return [(part, 0, len(part))]
+    if any(rule.search(prefix) for _, rule in COMPILED) or not re.search(r"[a-záéíóúñ]{3}", prefix, re.I):
+        return [(part, 0, len(part))]
+    tail_start = boundary.end()
+    return [(prefix, 0, boundary.start()), (part[tail_start:], tail_start, len(part))]
+
+
 def separate(text, field, citations):
     safe, held = [], []
-    for part in split(text, field):
-        risk = next((code for code, rule in COMPILED if rule.search(part)), None)
-        if not risk and held and re.match(r"(?:por eso|por ello|por lo tanto|gracias a (?:eso|ello)|estos beneficios|este efecto|esta propiedad|esto permite)\b", part, re.I):
-            risk = "UNCERTAIN"
-        if risk:
-            held.append({"field": field, "text": part, "code": risk,
-                         "reason": "Afirmación candidata que requiere evidencia reforzada",
-                         "required_evidence": REQUIRED[risk], "citations": list(citations),
-                         "verified": False, "approvable_as_web_content": False})
-        else:
-            safe.append({"text": part, "citations": list(citations), "verified": False})
-    delimiter = ", " if field == "seo_keywords" else " · " if field in {"title", "short_title", "seo_title", "seo_keywords"} else "\n"
+    for sentence in split(text, field):
+        for part, start, end in independent_parts(sentence):
+            risk = next((code for code, rule in COMPILED if rule.search(part)), None)
+            if not risk and held and re.match(r"(?:por eso|por ello|por lo tanto|gracias a (?:eso|ello)|estos beneficios|este efecto|esta propiedad|esto permite)\b", part, re.I):
+                risk = "UNCERTAIN"
+            trace = {"original_text": sentence, "span": [start, end]} if part != sentence else {}
+            if risk:
+                held.append({"field": field, "text": part, "code": risk,
+                             "reason": "Afirmación candidata que requiere evidencia reforzada",
+                             "required_evidence": REQUIRED[risk], "citations": list(citations),
+                             "verified": False, "approvable_as_web_content": False, **trace})
+            else:
+                safe.append({"text": part, "citations": list(citations), "verified": False, **trace})
+    delimiter = ", " if field == "seo_keywords" else " · " if field in {"title", "short_title", "seo_title"} else "\n"
     if not held and field != "seo_keywords":
         return re.sub(r"cite.*?", "", text).strip(), safe, held
     if field in {"description", "short_description", "seo_description"}:
         delimiter = " "
-    return delimiter.join(p["text"] for p in safe), safe, held
+    # A recovered prefix ended at a comma before a held technical tail.
+    # End its independent assertion explicitly instead of gluing it to the
+    # following sentence. Original quoted text and offsets remain unchanged.
+    def rendered(p):
+        value = p["text"]
+        return value + "." if p.get("original_text") and not value.endswith((".", "!", "?")) else value
+    return delimiter.join(rendered(p) for p in safe), safe, held
 
 
 def avoid_repetition(fields):
@@ -112,8 +139,42 @@ def taxonomy_candidates(fields, info, options):
 
 
 
+def stem(word):
+    return word[:-2] if word.endswith("es") and len(word) > 5 else word[:-1] if word.endswith("s") and len(word) > 4 else word
+
+
+def restricted_terms(claims):
+    """Ingredient/allergen terms are restricted even as isolated SEO tags.
+
+    Lexical anchors come from this variant's retained data, never a global food
+    blacklist. Preserve multiword ingredients; single listed ingredients and
+    explicit percentage ingredients cannot evade controls through pluralisation.
+    """
+    anchors = []
+    for claim in claims:
+        text = claim.get("text", "")
+        if no_applicable(text):
+            continue
+        values = []
+        if claim.get("field") in {"ingredients", "allergens"} and claim.get("code") in {"COMPOSITION", "ALLERGENS"}:
+            text = re.sub(r"\b(?:puede contener|contiene|ingredientes?|al[eé]rgenos?)\s*:?", ",", text, flags=re.I)
+            values = re.split(r"[,;().]|\s+y\s+", text)
+        if claim.get("code") == "COMPOSITION":
+            values += re.findall(r"\d+(?:[.,]\d+)?\s*%\s*(?:de\s+)?([a-záéíóúñ]+)", text, re.I)
+        for value in values:
+            words = {stem(w) for w in key(value).split() if w not in {"de", "del", "la", "el", "y", "con", "sin", "trazas", "puede", "contener"} and not w.isdigit()}
+            if words and len(words) <= 8:
+                anchors.append(words)
+    return anchors
+
+
 def filter_candidates(fields, held_claims):
     """Final projection for every web proposal/fallback; immutable saved fiche."""
+    # Precollect all retained claims: dictionary field order cannot change safety.
+    all_held = [*held_claims]
+    for name, row in fields.items():
+        if isinstance(row.get("value"), str):
+            all_held.extend(separate(row["value"], name, row.get("citations", []))[2])
     for field in list(fields):
         candidate = fields[field]
         if not isinstance(candidate.get("value"), str):
@@ -121,19 +182,11 @@ def filter_candidates(fields, held_claims):
         value, fragments, held = separate(candidate["value"], field, candidate.get("citations", []))
         # A retained technical ingredient cannot migrate into ordinary copy by
         # removing its heading or rearranging its descriptive content words.
-        anchors = []
-        stop = {"de", "del", "la", "el", "y", "con", "sin", "contiene", "puede"}
-        for claim in held_claims:
-            if claim.get("field") != "ingredients" or claim.get("code") != "COMPOSITION":
-                continue
-            for item in re.split(r"[,;.]", claim.get("text", "")):
-                words = set(key(item).split()) - stop
-                if len(words) >= 3:
-                    anchors.append(words)
+        anchors = restricted_terms(all_held)
         kept = []
         anchor_blocked = False
         for fragment in fragments:
-            words = set(key(fragment["text"]).split())
+            words = {stem(w) for w in key(fragment["text"]).split()}
             if any(anchor <= words for anchor in anchors):
                 anchor_blocked = True
                 held.append({"field": field, "text": fragment["text"], "code": "COMPOSITION", "reason": "Reutiliza composición técnica retenida en otro campo", "required_evidence": REQUIRED["COMPOSITION"], "citations": fragment["citations"], "verified": False, "approvable_as_web_content": False})
@@ -152,3 +205,12 @@ def filter_candidates(fields, held_claims):
 
 def no_applicable(text):
     return key(text).strip() in {"no aplica", "no aplicable", "not applicable", "n a"}
+
+
+def preserve_traces(fragments, prior):
+    for fragment in fragments:
+        source=next((p for p in prior if key(p.get('text',''))==key(fragment['text'])),None)
+        if source and source.get('original_text'):
+            fragment.update(original_text=source['original_text'],span=source.get('span'),
+                            source_quote=source.get('source_quote',source['text']),source_field=source.get('source_field'))
+    return fragments

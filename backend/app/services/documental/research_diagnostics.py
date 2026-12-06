@@ -79,7 +79,7 @@ def summarize(db, rows):
             from .openai_research_workflow import proposals
             from .commercial_claims import taxonomy_candidates
             from app.services.tiendanube_product_fields import option_snapshot
-            from app.core.config import get_settings
+            from .openai_research_workflow import get_settings
             fields, info = proposals(row, row["expected_identity_v2"])
             if web_options is None:
                 try:
@@ -87,16 +87,19 @@ def summarize(db, rows):
                 except ValueError:
                     web_options = {"categories": []}
             taxonomy_candidates(fields, info, web_options)
+            info.update(reference_statistics(info, fields))
+            from .commercial_editorial_composition import assess
+            info["quality"] = assess(fields,[*info.get("held_claims",[]),*info.get("held_fields",[])],info.get("editorial_warnings",[]))
             from .commercial_claims import no_applicable
             held = list({(r["field"], r.get("code"), r.get("text"), r.get("reason")): r for r in info.get("held_claims", [])}.values())
             not_applicable = [r for r in held if no_applicable(r.get("text", ""))]
             held = [r for r in held if r not in not_applicable]
-            pending = {r["field"] for r in [*info.get("held_fields", []), *held]}
+            pending = {"details" if r["field"] == "characteristics" else r["field"] for r in [*info.get("held_fields", []), *held]}
             references = {k: v for k, v in info.get("field_references", {}).items() if k in fields}
             from .commercial_enrichment import suggest_categories
             classification_candidates = suggest_categories(" ".join([row["expected_identity_v2"].get("product_name") or "", *[f["value"] for f in fields.values()]]), web_options.get("categories", []))
             outcome.update(classification_candidates=[{**c, "state": "HUMAN_SELECTION_REQUIRED", "captured_at": web_options.get("captured_at"), "basis": "Identidad de catálogo y fragmentos comerciales respaldados; clasificación editorial, no hecho del fabricante"} for c in classification_candidates])
-            outcome.update(commercial_values={k: f["value"] for k, f in fields.items()}, field_references=references,
+            outcome.update(source_accounting=info["source_accounting"], quality=info["quality"], editorial_warnings=info.get("editorial_warnings",[]), recovered_and_pending_fields=sorted(set(fields)&pending), coverage_note="Campos recuperados y pendientes se superponen cuando sólo parte de sus afirmaciones tiene respaldo admisible; no son categorías excluyentes", commercial_values={k: f["value"] for k, f in fields.items()}, field_references=references,
                 stored_cited_web_fields=sorted(web["fields"]), held_fields=info.get("held_fields", []),
                 pending_fields=sorted(pending), missing_information=info.get("missing", []),
                 not_applicable_candidates=[{**r, "status": "DECLARED_NOT_APPLICABLE_UNVERIFIED"} for r in not_applicable],
@@ -149,3 +152,16 @@ def contradictory(facts):
             if fact.get("field") == other.get("field") and not compatible(fact["field"], fact, other):
                 return True
     return False
+
+
+def reference_statistics(info, fields):
+    from .openai_web_research import normalized_reference
+    reported={v for u in info.get('sources_consulted',[]) if (v:=normalized_reference(u))}
+    used={v for f in fields.values() for u in f.get('citations',[]) if (v:=normalized_reference(u))}
+    domains={urlsplit(u).hostname for u in used}
+    claims={(fragment.get('text'),tuple(sorted(normalized_reference(u) for u in fragment.get('citations',[]))))
+            for f in fields.values() for fragment in f.get('fragments',[])}
+    return {'source_accounting':{'provider_reported_urls':len(set(info.get('sources_consulted',[]))), 'provider_unique_normalized_urls':len(reported), 'claim_associated_unique_urls':len(used),
+             'claim_associated_domains':len(domains), 'verified_web_sources':0, 'candidate_claims':len(claims),
+             'reported_urls':sorted(reported), 'claim_urls':sorted(used), 'independent_corroboration_established':False,
+             'verification_basis':'URLs registradas no equivalen a páginas leídas, hechos verificados o corroboración independiente'}}

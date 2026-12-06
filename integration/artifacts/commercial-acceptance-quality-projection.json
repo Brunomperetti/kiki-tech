@@ -1,0 +1,917 @@
+{
+  "validation_kind": "DERIVED_DIAGNOSTIC_PROJECTION_NOT_ORIGINAL_RESPONSE_REPLAY",
+  "input_sha256": "8389b9a599ccdc8b002686bd04e2d94c55bb2402592251c721f1c4367240148f",
+  "new_paid_calls": 0,
+  "original_receipt_available_locally": false,
+  "historical_usage": {
+    "input_tokens": 10264,
+    "output_tokens": 1486,
+    "total_tokens": 11750,
+    "cached_input_tokens": 0,
+    "web_tool_calls": 1,
+    "search_calls": 1
+  },
+  "historical_cost": {
+    "usd": null,
+    "kind": "UNKNOWN",
+    "reason": "Tarifas vigentes no verificadas/configuradas; conservar consumo real, consultar facturación del proveedor"
+  },
+  "historical_researched_at": "2026-12-06T00:40:43.449254+00:00",
+  "before": {
+    "category": "Alimentos y Bebidas",
+    "description": "Este turrón se presenta en una tableta de 150 gramos, ideal para disfrutar en las festividades navideñas o como regalo. Se recomienda conservar en lugares frescos y secos para mantener su calidad y sabor.",
+    "details": "Este turrón se presenta en una tableta de 150 gramos, ideal para disfrutar en las festividades navideñas o como regalo.\nSe recomienda conservar en lugares frescos y secos para mantener su calidad y sabor.",
+    "presentation": "150 gramos",
+    "seo_keywords": "Turrón De Alicante, El Antiguo, 150 gramos, dulce tradicional español, almendras, miel, Navidad, regalo, festividades",
+    "short_title": "Turrón de Alicante El Antiguo 150 Grs",
+    "subcategory": "Dulces y Chocolates",
+    "title": "Turrón de Alicante Español El Antiguo X 150 Grs",
+    "short_description": "Tableta de 150 gramos ideal para festividades navideñas o regalo.",
+    "seo_title": "Turrón de Alicante El Antiguo 150 Grs",
+    "seo_description": "Este turrón se presenta en una tableta de 150 gramos, ideal para disfrutar en las festividades navideñas o como regalo."
+  },
+  "after": {
+    "category": "Alimentos y Bebidas",
+    "description": "El Turrón De Alicante Español El Antiguo X 150 Grs es un dulce tradicional español de consistencia dura.\n\nEste turrón se presenta en una tableta de 150 gramos.\n\nSe recomienda conservar en lugares frescos y secos.",
+    "details": "Consistencia dura.",
+    "presentation": "150 gramos",
+    "seo_keywords": "Turrón De Alicante, El Antiguo, 150 gramos, dulce tradicional español, Navidad, regalo, festividades",
+    "short_title": "Turrón de Alicante El Antiguo 150 Grs",
+    "subcategory": "Dulces y Chocolates",
+    "title": "Turrón de Alicante Español El Antiguo X 150 Grs",
+    "short_description": "El Turrón De Alicante Español El Antiguo X 150 Grs es un dulce tradicional español de consistencia dura.",
+    "seo_title": "Turrón de Alicante El Antiguo 150 Grs",
+    "seo_description": "Este turrón se presenta en una tableta de 150 gramos. Consistencia dura."
+  },
+  "after_quality": {
+    "state": "PARTIAL",
+    "fields": {
+      "brand": {
+        "status": "PENDING",
+        "has_candidate": false,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "manufacturer": {
+        "status": "PENDING",
+        "has_candidate": false,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "title": {
+        "status": "CANDIDATE",
+        "has_candidate": true,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "short_title": {
+        "status": "CANDIDATE",
+        "has_candidate": true,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "short_description": {
+        "status": "PARTIAL",
+        "has_candidate": true,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "description": {
+        "status": "PARTIAL",
+        "has_candidate": true,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "details": {
+        "status": "PARTIAL",
+        "has_candidate": true,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "presentation": {
+        "status": "CANDIDATE",
+        "has_candidate": true,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "category": {
+        "status": "CANDIDATE",
+        "has_candidate": true,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "subcategory": {
+        "status": "CANDIDATE",
+        "has_candidate": true,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "seo_title": {
+        "status": "CANDIDATE",
+        "has_candidate": true,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "seo_description": {
+        "status": "PARTIAL",
+        "has_candidate": true,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "seo_keywords": {
+        "status": "PARTIAL",
+        "has_candidate": true,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "proposed_gtin": {
+        "status": "PENDING",
+        "has_candidate": false,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "note": {
+        "status": "PENDING",
+        "has_candidate": false,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "ingredients": {
+        "status": "HELD",
+        "has_candidate": false,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "allergens": {
+        "status": "HELD",
+        "has_candidate": false,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "nutrition": {
+        "status": "HELD",
+        "has_candidate": false,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "certifications": {
+        "status": "HELD",
+        "has_candidate": false,
+        "reasons": [],
+        "requires_human_review": true
+      },
+      "health": {
+        "status": "HELD",
+        "has_candidate": false,
+        "reasons": [],
+        "requires_human_review": true
+      }
+    },
+    "counts": {
+      "CANDIDATE": 6,
+      "PARTIAL": 5,
+      "HELD": 5,
+      "PENDING": 4,
+      "NOT_APPLICABLE_UNVERIFIED": 0
+    },
+    "automatically_approved": false
+  },
+  "held_claims": [
+    {
+      "field": "ingredients",
+      "text": "Almendra, azúcar, miel, clara de huevo deshidratada, oblea (fécula de papa, aceite de girasol). Contiene almendra y huevo. Puede contener maní, nueces y sésamo.",
+      "code": "COMPOSITION",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "references_matched": true,
+      "reason": "Dato técnico pendiente; no se incorpora a la ficha",
+      "required_evidence": "Composición específica del fabricante para esta variante",
+      "verified": false,
+      "approvable_as_web_content": false
+    },
+    {
+      "field": "allergens",
+      "text": "Almendra, huevo. Puede contener maní, nueces y sésamo.",
+      "code": "ALLERGENS",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "references_matched": true,
+      "reason": "Dato técnico pendiente; no se incorpora a la ficha",
+      "required_evidence": "Declaración vigente de alérgenos para esta variante",
+      "verified": false,
+      "approvable_as_web_content": false
+    },
+    {
+      "field": "nutrition",
+      "text": "Porción de 20g: Valor energético: 112 kcal = 470 kJ; Carbohidratos: 10g; Azúcares Totales: 7,6g; Azúcares Añadidos: 5,2g; Proteínas: 3,2g; Grasas Totales: 6,4g; Grasas Saturadas: 0,6g; Grasas Trans: 0g; Fibra Alimentaria: 1,2g; Sodio: 4 mg.",
+      "code": "NUTRITION",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "references_matched": true,
+      "reason": "Dato técnico pendiente; no se incorpora a la ficha",
+      "required_evidence": "Tabla o información nutricional específica y vigente",
+      "verified": false,
+      "approvable_as_web_content": false
+    },
+    {
+      "field": "certifications",
+      "text": "Libre de gluten (con certificación de origen).",
+      "code": "CERTIFICATION",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "references_matched": true,
+      "reason": "Dato técnico pendiente; no se incorpora a la ficha",
+      "required_evidence": "Certificado vigente y alcance del producto",
+      "verified": false,
+      "approvable_as_web_content": false
+    },
+    {
+      "field": "health",
+      "text": "Pendiente de evidencia específica.",
+      "code": "HEALTH",
+      "citations": [],
+      "references_matched": false,
+      "reason": "Dato técnico pendiente; no se incorpora a la ficha",
+      "required_evidence": "Respaldo específico de la afirmación sanitaria y revisión humana",
+      "verified": false,
+      "approvable_as_web_content": false
+    },
+    {
+      "field": "seo_description",
+      "text": "Compra Turrón De Alicante Español El Antiguo X 150 Grs, un dulce tradicional español con 60% de almendras y 10% de miel, ideal para las fiestas.",
+      "code": "COMPOSITION",
+      "reason": "Afirmación candidata que requiere evidencia reforzada",
+      "required_evidence": "Composición específica del fabricante para esta variante",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "verified": false,
+      "approvable_as_web_content": false
+    },
+    {
+      "field": "characteristics",
+      "text": "elaborado con un 60% de almendras y un 10% de miel, siguiendo la receta tradicional española.",
+      "code": "COMPOSITION",
+      "reason": "Afirmación candidata que requiere evidencia reforzada",
+      "required_evidence": "Composición específica del fabricante para esta variante",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "verified": false,
+      "approvable_as_web_content": false,
+      "original_text": "Turrón de Alicante de consistencia dura, elaborado con un 60% de almendras y un 10% de miel, siguiendo la receta tradicional española.",
+      "span": [
+        41,
+        134
+      ]
+    },
+    {
+      "field": "description",
+      "text": "elaborado con un 60% de almendras y un 10% de miel, siguiendo la receta tradicional española.",
+      "code": "COMPOSITION",
+      "reason": "Afirmación candidata que requiere evidencia reforzada",
+      "required_evidence": "Composición específica del fabricante para esta variante",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "verified": false,
+      "approvable_as_web_content": false,
+      "original_text": "El Turrón De Alicante Español El Antiguo X 150 Grs es un dulce tradicional español de consistencia dura, elaborado con un 60% de almendras y un 10% de miel, siguiendo la receta tradicional española.",
+      "span": [
+        105,
+        198
+      ]
+    },
+    {
+      "field": "details",
+      "text": "elaborado con un 60% de almendras y un 10% de miel, siguiendo la receta tradicional española.",
+      "code": "COMPOSITION",
+      "reason": "Afirmación candidata que requiere evidencia reforzada",
+      "required_evidence": "Composición específica del fabricante para esta variante",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "verified": false,
+      "approvable_as_web_content": false,
+      "original_text": "El Turrón De Alicante Español El Antiguo X 150 Grs es un dulce tradicional español de consistencia dura, elaborado con un 60% de almendras y un 10% de miel, siguiendo la receta tradicional española.",
+      "span": [
+        105,
+        198
+      ]
+    },
+    {
+      "field": "short_description",
+      "text": "elaborado con 60% de almendras y 10% de miel, siguiendo la receta tradicional española.",
+      "code": "COMPOSITION",
+      "reason": "Afirmación candidata que requiere evidencia reforzada",
+      "required_evidence": "Composición específica del fabricante para esta variante",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "verified": false,
+      "approvable_as_web_content": false,
+      "original_text": "Turrón De Alicante de 150 gramos, elaborado con 60% de almendras y 10% de miel, siguiendo la receta tradicional española.",
+      "span": [
+        34,
+        121
+      ]
+    },
+    {
+      "field": "seo_keywords",
+      "text": "almendras",
+      "code": "COMPOSITION",
+      "reason": "Reutiliza composición técnica retenida en otro campo",
+      "required_evidence": "Composición específica del fabricante para esta variante",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "verified": false,
+      "approvable_as_web_content": false
+    },
+    {
+      "field": "seo_keywords",
+      "text": "miel",
+      "code": "COMPOSITION",
+      "reason": "Reutiliza composición técnica retenida en otro campo",
+      "required_evidence": "Composición específica del fabricante para esta variante",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "verified": false,
+      "approvable_as_web_content": false
+    }
+  ],
+  "field_references": {
+    "category": {
+      "value": "Alimentos y Bebidas",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "reference_matches": [
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        }
+      ],
+      "fragments": [
+        {
+          "text": "Alimentos y Bebidas",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        }
+      ],
+      "evidence_ids": [
+        "diagnostic-projection:category"
+      ],
+      "citation_kind": "SEARCH_SOURCE_REFERENCE"
+    },
+    "description": {
+      "value": "El Turrón De Alicante Español El Antiguo X 150 Grs es un dulce tradicional español de consistencia dura.\n\nEste turrón se presenta en una tableta de 150 gramos.\n\nSe recomienda conservar en lugares frescos y secos.",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "evidence_ids": [
+        "diagnostic-projection:description"
+      ],
+      "clauses": [
+        "El Turrón De Alicante Español El Antiguo X 150 Grs es un dulce tradicional español de consistencia dura.",
+        "Este turrón se presenta en una tableta de 150 gramos",
+        "Se recomienda conservar en lugares frescos y secos"
+      ],
+      "fragments": [
+        {
+          "text": "El Turrón De Alicante Español El Antiguo X 150 Grs es un dulce tradicional español de consistencia dura.",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        },
+        {
+          "text": "Este turrón se presenta en una tableta de 150 gramos",
+          "source_quote": "Este turrón se presenta en una tableta de 150 gramos",
+          "original_text": "Este turrón se presenta en una tableta de 150 gramos, ideal para disfrutar en las festividades navideñas o como regalo.",
+          "span": [
+            0,
+            52
+          ],
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "source_field": "description",
+          "verified": false
+        },
+        {
+          "text": "Se recomienda conservar en lugares frescos y secos",
+          "source_quote": "Se recomienda conservar en lugares frescos y secos",
+          "original_text": "Se recomienda conservar en lugares frescos y secos para mantener su calidad y sabor.",
+          "span": [
+            0,
+            50
+          ],
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "source_field": "description",
+          "verified": false
+        }
+      ],
+      "reference_matches": [
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        }
+      ],
+      "citation_kind": "SEARCH_SOURCE_REFERENCE",
+      "recovery_basis": "VALIDATED_RETAINED_TEXT_NOT_ORIGINAL_RESPONSE",
+      "derived_from_fields": [
+        "description"
+      ],
+      "editorial_composition": "DETERMINISTIC_EXTRACTIVE",
+      "composition_policy": "extractive-commercial-composition-v3",
+      "verified": false
+    },
+    "details": {
+      "value": "Consistencia dura.",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "evidence_ids": [
+        "diagnostic-projection:description"
+      ],
+      "clauses": [
+        "consistencia dura"
+      ],
+      "fragments": [
+        {
+          "text": "consistencia dura",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "original_text": "El Turrón De Alicante Español El Antiguo X 150 Grs es un dulce tradicional español de consistencia dura.",
+          "span": [
+            86,
+            103
+          ],
+          "verified": false
+        }
+      ],
+      "reference_matches": [
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        }
+      ],
+      "citation_kind": "SEARCH_SOURCE_REFERENCE",
+      "recovery_basis": "VALIDATED_RETAINED_TEXT_NOT_ORIGINAL_RESPONSE",
+      "derived_from_fields": [
+        "description"
+      ],
+      "editorial_composition": "DETERMINISTIC_EXTRACTIVE",
+      "composition_policy": "extractive-commercial-composition-v3",
+      "verified": false
+    },
+    "presentation": {
+      "value": "150 gramos",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "reference_matches": [
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        }
+      ],
+      "fragments": [
+        {
+          "text": "150 gramos",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        }
+      ],
+      "evidence_ids": [
+        "diagnostic-projection:presentation"
+      ],
+      "citation_kind": "SEARCH_SOURCE_REFERENCE"
+    },
+    "seo_keywords": {
+      "value": "Turrón De Alicante, El Antiguo, 150 gramos, dulce tradicional español, Navidad, regalo, festividades",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "reference_matches": [
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        },
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        },
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        },
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        },
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        },
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        },
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        },
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        },
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        }
+      ],
+      "fragments": [
+        {
+          "text": "Turrón De Alicante",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        },
+        {
+          "text": "El Antiguo",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        },
+        {
+          "text": "150 gramos",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        },
+        {
+          "text": "dulce tradicional español",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        },
+        {
+          "text": "Navidad",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        },
+        {
+          "text": "regalo",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        },
+        {
+          "text": "festividades",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        }
+      ],
+      "evidence_ids": [
+        "diagnostic-projection:seo_keywords"
+      ],
+      "citation_kind": "SEARCH_SOURCE_REFERENCE",
+      "clauses": [
+        "Turrón De Alicante",
+        "El Antiguo",
+        "150 gramos",
+        "dulce tradicional español",
+        "Navidad",
+        "regalo",
+        "festividades"
+      ]
+    },
+    "short_title": {
+      "value": "Turrón de Alicante El Antiguo 150 Grs",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "reference_matches": [
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        }
+      ],
+      "fragments": [
+        {
+          "text": "Turrón De Alicante El Antiguo 150 Grs",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        }
+      ],
+      "evidence_ids": [
+        "diagnostic-projection:short_title"
+      ],
+      "citation_kind": "SEARCH_SOURCE_REFERENCE"
+    },
+    "subcategory": {
+      "value": "Dulces y Chocolates",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "reference_matches": [
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        }
+      ],
+      "fragments": [
+        {
+          "text": "Dulces y Chocolates",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        }
+      ],
+      "evidence_ids": [
+        "diagnostic-projection:subcategory"
+      ],
+      "citation_kind": "SEARCH_SOURCE_REFERENCE"
+    },
+    "title": {
+      "value": "Turrón de Alicante Español El Antiguo X 150 Grs",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "reference_matches": [
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        }
+      ],
+      "fragments": [
+        {
+          "text": "Turrón De Alicante Español El Antiguo X 150 Grs",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        }
+      ],
+      "evidence_ids": [
+        "diagnostic-projection:title"
+      ],
+      "citation_kind": "SEARCH_SOURCE_REFERENCE"
+    },
+    "short_description": {
+      "value": "El Turrón De Alicante Español El Antiguo X 150 Grs es un dulce tradicional español de consistencia dura.",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "evidence_ids": [
+        "diagnostic-projection:description"
+      ],
+      "clauses": [
+        "El Turrón De Alicante Español El Antiguo X 150 Grs es un dulce tradicional español de consistencia dura."
+      ],
+      "fragments": [
+        {
+          "text": "El Turrón De Alicante Español El Antiguo X 150 Grs es un dulce tradicional español de consistencia dura.",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        }
+      ],
+      "reference_matches": [
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        }
+      ],
+      "citation_kind": "SEARCH_SOURCE_REFERENCE",
+      "recovery_basis": "VALIDATED_RETAINED_TEXT_NOT_ORIGINAL_RESPONSE",
+      "derived_from_fields": [
+        "description"
+      ],
+      "editorial_composition": "DETERMINISTIC_EXTRACTIVE",
+      "composition_policy": "extractive-commercial-composition-v3",
+      "verified": false
+    },
+    "seo_title": {
+      "value": "Turrón de Alicante El Antiguo 150 Grs",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "reference_matches": [
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        }
+      ],
+      "fragments": [
+        {
+          "text": "Turrón de Alicante El Antiguo 150 Grs",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "verified": false
+        }
+      ],
+      "evidence_ids": [
+        "diagnostic-projection:seo_title"
+      ],
+      "citation_kind": "SEARCH_SOURCE_REFERENCE"
+    },
+    "seo_description": {
+      "value": "Este turrón se presenta en una tableta de 150 gramos. Consistencia dura.",
+      "citations": [
+        "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+      ],
+      "evidence_ids": [
+        "diagnostic-projection:description"
+      ],
+      "clauses": [
+        "Este turrón se presenta en una tableta de 150 gramos",
+        "consistencia dura"
+      ],
+      "fragments": [
+        {
+          "text": "Este turrón se presenta en una tableta de 150 gramos",
+          "source_quote": "Este turrón se presenta en una tableta de 150 gramos",
+          "original_text": "Este turrón se presenta en una tableta de 150 gramos, ideal para disfrutar en las festividades navideñas o como regalo.",
+          "span": [
+            0,
+            52
+          ],
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "source_field": "description",
+          "verified": false
+        },
+        {
+          "text": "consistencia dura",
+          "citations": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+          ],
+          "original_text": "El Turrón De Alicante Español El Antiguo X 150 Grs es un dulce tradicional español de consistencia dura.",
+          "span": [
+            86,
+            103
+          ],
+          "verified": false
+        }
+      ],
+      "reference_matches": [
+        {
+          "url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "provider_urls": [
+            "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html?utm_source=openai"
+          ],
+          "normalized_url": "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html",
+          "kind": "SEARCH_SOURCE_REFERENCE",
+          "claim_verified": false
+        }
+      ],
+      "citation_kind": "SEARCH_SOURCE_REFERENCE",
+      "recovery_basis": "VALIDATED_RETAINED_TEXT_NOT_ORIGINAL_RESPONSE",
+      "derived_from_fields": [
+        "description"
+      ],
+      "editorial_composition": "DETERMINISTIC_EXTRACTIVE",
+      "composition_policy": "extractive-commercial-composition-v3",
+      "verified": false
+    }
+  },
+  "source_accounting": {
+    "provider_reported_urls": 1,
+    "provider_unique_normalized_urls": 1,
+    "claim_associated_unique_urls": 1,
+    "claim_associated_domains": 1,
+    "verified_web_sources": 0,
+    "candidate_claims": 16,
+    "reported_urls": [
+      "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+    ],
+    "claim_urls": [
+      "https://newgarden.com.ar/turron-de-alicante-x-150-g-el-antiguo.html"
+    ],
+    "independent_corroboration_established": false,
+    "verification_basis": "URLs registradas no equivalen a páginas leídas, hechos verificados o corroboración independiente"
+  },
+  "provider_reported_urls_in_authentic_export": 12,
+  "other_reported_urls_absent_from_export": 11,
+  "not_approved": true
+}
