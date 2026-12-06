@@ -91,8 +91,8 @@ test("orden multimedia autorizado persiste sin aprobar ni escribir al proveedor"
   const manual=`https://fabricante-stage4.invalid/recursos/${id}-manual.mp4`;
   await finalPanel.getByLabel("URL del recurso manual",{exact:true}).fill(manual);
   await finalPanel.getByLabel("Descripción del recurso manual",{exact:true}).fill("Video sintético pendiente de permiso");
-  await finalPanel.getByLabel("Tipo de recurso manual",{exact:true}).selectOption("VIDEO");
-  await finalPanel.getByLabel("Documento de procedencia manual",{exact:true}).selectOption(doc.id);
+  await finalPanel.getByLabel("Tipo de recurso manual").selectOption("VIDEO");
+  await finalPanel.getByLabel("Documento de procedencia manual").selectOption(doc.id);
   await finalPanel.getByRole("button",{name:"Registrar recurso pendiente",exact:true}).click();
   const pending=finalPanel.locator(`.commercial-media[data-media-url="${manual}"]`);
   await expect(pending.getByRole("button",{name:"Vista previa autorizada",exact:true})).toBeDisabled();

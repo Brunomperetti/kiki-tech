@@ -49,7 +49,7 @@ jobs:
       - name: Verify the static frontend remains isolated
         run: |
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')"
-          npm test
+          npm test -- --reporter=list,github
 
   documental-schema-sandbox:
     runs-on: ubuntu-latest

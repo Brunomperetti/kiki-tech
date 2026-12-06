@@ -234,3 +234,18 @@ def test_composition_preserves_specific_existing_attributes_instead_of_overwriti
 def test_presentation_mass_is_not_a_pack_quantity(label,expected):
     from app.services.ecomm_api_channel_evidence import quantity
     assert quantity(label)==expected
+
+
+@pytest.mark.parametrize('qualified,condition',[
+ ('Adquiere una textura cremosa al calentarse.', 'al calentarse'),
+ ('Al calentarse, adquiere una textura cremosa.', 'al calentarse'),
+ ('Tiene textura cremosa durante la preparación.', 'durante la preparación'),
+ ('Presenta consistencia firme bajo refrigeración.', 'bajo refrigeración'),
+])
+def test_extracted_attributes_never_drop_qualifiers_across_details_or_seo(qualified,condition):
+    value=qualified+' Presentación de 150 g.'
+    fields={k:{'value':value,'citations':['https://maker.example.org/exact']} for k in ['description','details']}
+    compose(fields)
+    for row in fields.values():
+        if 'textura cremosa' in row['value'].lower() or 'consistencia firme' in row['value'].lower():
+            assert condition in row['value'].lower()

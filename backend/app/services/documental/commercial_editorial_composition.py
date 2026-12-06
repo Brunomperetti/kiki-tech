@@ -256,7 +256,7 @@ def weak(text):
 
 
 def properties(text):
-    if re.search(r"\b(?:no|sin|si|salvo|excepto|puede|seg[uú]n|depende)\b", text, re.I):
+    if re.search(r"\b(?:no|sin|si|salvo|excepto|puede|seg[uú]n|depende|al|cuando|durante|tras|antes|despu[eé]s|hasta|mientras|adquiere|vuelve|parece|aparenta|solamente|s[oó]lo)\b", text, re.I):
         return []
     return [
         m.group()
@@ -265,6 +265,8 @@ def properties(text):
             text,
             re.I,
         )
+        # A following qualifier belongs to the attribute; do not drop it.
+        if not text[m.end():].strip(" .!?;\r\n")
     ]
 
 

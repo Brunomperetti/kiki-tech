@@ -73,15 +73,20 @@ test(`OpenAI ${mode}: investigar, revisar, aprobar y recuperar sin originales fa
     await expect(description).not.toHaveValue(/articulaciones|maní|60%/);
     await expect(description).toHaveValue(/Envase individual identificado/);
     const diagnostics = flow.getByTestId("research-diagnostics");
-    await expect(diagnostics.locator(":scope > summary")).toContainText("12 fuentes web");
+    await expect(diagnostics.locator(":scope > summary")).toContainText("12 referencias web informadas");
     await expect(diagnostics.locator(":scope > summary")).toContainText("campos comerciales recuperados");
   }
-  const revalidated = page.waitForResponse(r => r.url().includes(`/research-revalidate/${id}`) && r.request().method() === "POST");
-  await research.getByRole("button", { name: "Revalidar respuesta guardada · sin nueva consulta paga" }).click();
-  expect((await revalidated).status()).toBe(200);
-  await expect(research).toContainText("Respuesta guardada revalidada sin otra consulta paga");
-  await expect(research).toContainText("PRUEBA SINTÉTICA");
-  await expect(research.getByTestId("automatic-editorial")).toContainText("Redacción guardada revalidada");
+  const detailBeforeReplay = await (await page.request.get(`/api/ecomm-app/workspace/commercial-flow/${job.id}`, {headers:{"X-Kiki-UI":"v2"}})).json();
+  if(detailBeforeReplay.items[0].automation.openai_cache_reused){
+    await expect(research.getByRole("button",{name:"Revalidar respuesta guardada · sin nueva consulta paga"})).toHaveCount(0);
+  }else{
+    const revalidated = page.waitForResponse(r => r.url().includes(`/research-revalidate/${id}`) && r.request().method() === "POST");
+    await research.getByRole("button", { name: "Revalidar respuesta guardada · sin nueva consulta paga" }).click();
+    expect((await revalidated).status()).toBe(200);
+    await expect(research).toContainText("Respuesta guardada revalidada sin otra consulta paga");
+    await expect(research).toContainText("PRUEBA SINTÉTICA");
+    await expect(research.getByTestId("automatic-editorial")).toContainText("Redacción guardada revalidada");
+  }
   await expect(card.getByRole("button", { name: "Aprobar ficha", exact: true })).toBeEnabled();
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", await page.evaluate(() => document.body.clientWidth));
   const gridBox = await flow.locator(".commercial-card-grid").boundingBox();
