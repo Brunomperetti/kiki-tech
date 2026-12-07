@@ -429,7 +429,8 @@ def revalidate_stored(flow, job_id, eid, expected_revision):
         # A successful receipt already has its research timestamp. Completion of
         # bookkeeping can be later; replay must not renew even milliseconds.
         original_researched_at = (receipt.get("result") or {}).get("researched_at") or receipt["finished_at"]
-        result.update(researched_at=original_researched_at, cost=deepcopy(receipt.get("cost", {"usd": None, "kind": "UNKNOWN"})), synthetic=bool((row["automation"].get("openai_diagnostic") or {}).get("synthetic") or (row["automation"].get("openai_research") or {}).get("synthetic") or (receipt.get("result") or {}).get("synthetic")), stored_response_revalidated=True)
+        original_usage = (receipt.get("result") or {}).get("usage") or metered
+        result.update(researched_at=original_researched_at, usage=deepcopy(original_usage or result["usage"]), provider_created_at=(receipt.get("result") or {}).get("provider_created_at"), cost=deepcopy(receipt.get("cost", {"usd": None, "kind": "UNKNOWN"})), synthetic=bool((row["automation"].get("openai_diagnostic") or {}).get("synthetic") or (row["automation"].get("openai_research") or {}).get("synthetic") or (receipt.get("result") or {}).get("synthetic")), stored_response_revalidated=True)
         event.update(state="COMPLETED", result=result)
         _attach(target, record.source, result, reused=True, offline=True)
         _recover_editorial(flow, target)

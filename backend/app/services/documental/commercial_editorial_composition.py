@@ -4,29 +4,22 @@ from copy import deepcopy
 import re
 from . import commercial_claims as claims
 
-POLICY = "extractive-commercial-composition-v3"
+POLICY = "extractive-commercial-composition-v4"
 
 
-def _derived(parts, names):
+def derive_field(parts, names):
     bases = [row for _, row in parts]
-    fragments = [
-        {
-            **next((f for f in row.get("fragments", []) if f.get("text") == text), {}),
-            "text": text,
-            "citations": row.get("citations", []),
-            "verified": False,
-        }
-        for text, row in parts
-    ]
+    fragments = [{"text": text, "citations": row.get("citations", []), "verified": False} for text, row in parts]
+    for fragment, (_, row) in zip(fragments, parts):
+        claims.preserve_traces([fragment], row.get("fragments", []))
+    citations = list(dict.fromkeys(u for f in fragments for u in f["citations"]))
     value = "\n\n".join(text for text, _ in parts)
     return {
         **deepcopy(bases[0]),
         "value": value,
         "clauses": [f["text"] for f in fragments],
         "fragments": fragments,
-        "citations": list(
-            dict.fromkeys(u for b in bases for u in b.get("citations", []))
-        ),
+        "citations": citations,
         "evidence_ids": list(
             dict.fromkeys(i for b in bases for i in b.get("evidence_ids", []))
         ),
@@ -35,13 +28,14 @@ def _derived(parts, names):
                 (r.get("normalized_url") or r.get("url"), r.get("kind")): r
                 for b in bases
                 for r in b.get("reference_matches", [])
+                if r.get("url") in citations
             }.values()
         ),
         "derived_from_fields": names,
         "editorial_composition": "DETERMINISTIC_EXTRACTIVE",
         "composition_policy": POLICY,
         "citation_kind": "SEARCH_SOURCE_REFERENCE"
-        if any(b.get("citations") for b in bases)
+        if citations
         else "EVIDENCE_REFERENCE"
         if any(
             not str(i).startswith("api:")
@@ -116,7 +110,7 @@ def compose(fields, held_claims=None):
         )
         if not value or len(value) > limit:
             return
-        candidate = _derived(
+        candidate = derive_field(
             [(text, row) for text, row, _ in selected],
             list(dict.fromkeys(name for _, _, name in selected)),
         )
@@ -127,6 +121,19 @@ def compose(fields, held_claims=None):
         passages = parts(("short_description", "details", "presentation"))
         if len(passages) >= 2:
             install("description", passages)
+    else:
+        long = parts(("description",))
+        short = fields.get("short_description")
+        if len(long) == 1 and (not short or redundant(long[0][0], short["value"])):
+            # A short summary and a developed description can share a claim
+            # when the latter adds an independently backed statement.
+            extra = next((p for p in parts(("details", "presentation"))
+                          if not signature(p[0]) <= signature(long[0][0])
+                          and not weak(p[0]) and len(p[0].split()) >= 3), None)
+            if extra and len(long[0][0]) + len(extra[0]) + 2 <= TEXT_LIMITS["description"]:
+                install("description", [long[0], extra])
+                if not short:
+                    install("short_description", long)
     if not fields.get("short_description"):
         passages = parts(("description", "details"))
         first = next(
@@ -356,7 +363,7 @@ def rebalance(fields, held):
         if value and len(value) <= min(
             TEXT_LIMITS[name], 160 if name == "seo_description" else TEXT_LIMITS[name]
         ):
-            fields[name] = _derived(
+            fields[name] = derive_field(
                 [(p[0], p[1]) for p in parts], list(dict.fromkeys(p[2] for p in parts))
             )
             fields[name]["value"] = value
