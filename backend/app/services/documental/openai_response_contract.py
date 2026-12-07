@@ -8,7 +8,7 @@ ALIASES = {"long_description": "description", "description_long": "description",
 SUPERMARKETS = frozenset({"carrefour.com", "carrefour.com.ar", "carrefour.es", "coto.com.ar",
     "cotodigital.com.ar", "jumbo.com.ar", "disco.com.ar", "vea.com.ar", "diaonline.supermercadosdia.com.ar",
     "supermercadosdia.com.ar", "walmart.com", "walmart.com.ar", "masionline.com.ar",
-    "laanonima.com.ar", "mercadona.es", "alcampo.es", "eroski.es"})
+    "laanonima.com.ar", "mercadona.es", "alcampo.es", "eroski.es", "lider.cl"})
 
 
 def excluded_source(url):

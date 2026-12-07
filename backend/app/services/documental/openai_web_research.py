@@ -21,7 +21,7 @@ ORDINARY = frozenset({"title", "short_title", "short_description", "description"
 # Explicit tracking allowlist. Never strip ref/source/id/sku/variant or unknown
 # utm_* names, since they may identify a product or presentation.
 TRACKING_PARAMETERS = frozenset({"utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id", "utm_source_platform", "utm_creative_format", "utm_marketing_tactic"})
-CITATION_POLICY = "search-source-references-v2"
+CITATION_POLICY = "search-source-references-v3"
 
 
 def normalized_reference(url):
@@ -50,6 +50,58 @@ def reference_problem(url):
 def role_problem(field, value):
     if field in {"brand", "manufacturer"} and re.search(r"\b(?:distribuidor(?:a)?|distribuid[oa]|importador(?:a)?|importad[oa]|comercializador(?:a)?)\b", value, re.I):
         return "Rol comercial distinto: distribuidor o importador no acredita marca ni fabricante"
+    return None
+
+
+def cited_tag_candidates(hints, fields):
+    """An uncited tag is usable only as an extract from a cited passage."""
+    if not isinstance(hints, list) or len(hints) > 30 or any(not isinstance(tag, str) for tag in hints):
+        return None
+    from .commercial_editorial_composition import derive_field, weak
+
+    passages = []
+    for name in ("brand", "title", "short_title", "presentation", "details", "description", "short_description"):
+        row = fields.get(name)
+        if not row or not row.get("citations"):
+            continue
+        for fragment in row.get("fragments", []):
+            text = fragment["text"]
+            if (
+                fragment.get("citations")
+                and not weak(text)
+                and not claims.DEPENDENCY.search(text)
+                and not re.search(r"\b(?:no|sin|ni|excluye|al|durante|antes|despu[eé]s)\b", text, re.I)
+            ):
+                passages.append((name, row, fragment))
+
+    parts, names, seen = [], [], set()
+    titles = {claims.key(fields[k]["value"]) for k in ("title", "short_title") if k in fields}
+    for hint in hints:
+        tag = hint.strip()
+        key = claims.key(tag)
+        if not key or key in seen or len(tag) > 60 or not 1 <= len(key.split()) <= 4 or "," in tag:
+            continue
+        if (key in titles and len(key.split()) > 1) or claims.separate(tag, "seo_keywords", [])[2]:
+            continue
+        for name, row, fragment in passages:
+            text = fragment["text"]
+            # Match consecutive words in the source; a set of words can turn
+            # two unrelated assertions into a new claim.
+            if not re.search(r"(?<!\w)" + re.escape(tag) + r"(?!\w)", text, re.I):
+                continue
+            urls = fragment["citations"]
+            matches = [r for r in row["reference_matches"] if r["url"] in urls]
+            parts.append((tag, {**row, "citations": urls, "reference_matches": matches, "fragments": [
+                {"text": tag, "source_quote": text, "source_field": name, "citations": urls}
+            ]}))
+            names.append(name)
+            seen.add(key)
+            break
+    if not parts:
+        return None
+    value = ", ".join(tag for tag, _ in parts)
+    if len(value) <= TEXT_LIMITS["seo_keywords"]:
+        return {**derive_field(parts, list(dict.fromkeys(names))), "value": value}
     return None
 
 
@@ -267,6 +319,7 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
     if conflicted & {"identity", "gtin", "barcode", "ean", "quantity", "pack", "presentation", "brand", "name", "combo"}:
         raise WebResearchError("OPENAI_IDENTITY_CONFLICT", "Fuentes contradictorias sobre identidad o cantidad; vinculación bloqueada")
     accepted, held = {}, []
+    uncited_tags = None
     held_claims = []
     technical = data.get("technical_candidates") or {}
     if not isinstance(technical, dict) or len(technical) > 12:
@@ -288,6 +341,14 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
         reason = None
         if canonical_keys.count(key) > 1:
             held.append({"field": key, "reason": "Campos equivalentes repetidos; revisar sin elegir automáticamente"})
+            continue
+        if key == "seo_keywords" and key not in conflicted and (
+            isinstance(original_value, list)
+            or isinstance(original_value, dict) and original_value.get("citations") == []
+            and isinstance(original_value.get("text"), list)
+        ):
+            uncited_tags = original_value if isinstance(original_value, list) else original_value["text"]
+            held.append({"field": key, "reason": "Tags sin citas propias: sólo se recuperan extractos de otros campos con respaldo"})
             continue
         if value is None:
             continue
@@ -347,6 +408,9 @@ def validate_response(raw, identity, *, expected_model, max_tool_calls):
             continue
         accepted[destination] = {"value": value_text, "citations": list(dict.fromkeys(urls)), "evidence_ids": ["web:" + raw["id"] + ":" + destination], "clauses": [p["text"] for p in fragments], "fragments": fragments, "citation_kind": "NATIVE_URL_CITATION" if native_mode else "SEARCH_SOURCE_REFERENCE", "reference_matches": matches}
     claims.filter_candidates(accepted, held_claims)
+    if uncited_tags is not None and (tags := cited_tag_candidates(uncited_tags, accepted)):
+        accepted["seo_keywords"] = tags
+        claims.filter_candidates(accepted, held_claims)
     held.extend(claims.avoid_repetition(accepted))
     return {"provenance": "OPENAI_WEB_RESEARCH", "normalization_policy": contract.POLICY, "normalization_warnings": warnings, "excluded_sources": excluded, "content_policy": claims.POLICY, "held_claims": held_claims, "citation_policy": CITATION_POLICY, "citation_kind": "NATIVE_URL_CITATION" if native_mode else "SEARCH_SOURCE_REFERENCE", "response_id": raw["id"][:150], "model": str(raw.get("model") or expected_model)[:150], "requested_model": expected_model,
             "researched_at": datetime.now(timezone.utc).isoformat(), "provider_created_at": raw.get("created_at") if type(raw.get("created_at")) in (int, float) else None, "identity": found, "identity_validation": matching,
@@ -456,24 +520,23 @@ def project_retained(result, identity):
             continue
         if any(compare(identity, {'title':identity.get('product_name',''), 'url':u})['identity_blockers'] for u in urls):
             continue
-        value, fragments, _ = claims.separate(old.get('text',''), field, urls)
-        if not value or field_identity_issue(identity,field,value):
+        value, fragments, tail = claims.separate(old.get('text',''), field, urls)
+        if not value or not tail or field_identity_issue(identity,field,value):
             continue
-        # Retain precisely the technical tail, not its recoverable prefix.
-        tail=claims.separate(old.get('text',''),field,urls)[2]
-        if tail:
-            projected['held_claims']=[c for c in projected['held_claims'] if c != old]
-            projected['held_claims'].extend({**old,**t} for t in tail)
         dest='details' if field=='characteristics' else field
         prior=projected.setdefault('fields',{}).get(dest)
-        if prior and any(claims.key(value)==claims.key(t) for t in claims.split(prior['value'],dest)):
+        already_present = prior and any(claims.key(value)==claims.key(t) for t in claims.split(prior['value'],dest))
+        combined = value + '\n' + prior['value'] if prior else value
+        if not already_present and len(combined)>TEXT_LIMITS.get(dest,0):
             continue
-        value=(value+'\n'+prior['value']) if prior else value
-        if len(value)>TEXT_LIMITS.get(dest,0):
+        # Keep the full hold until its commercial span can actually be retained.
+        projected['held_claims']=[c for c in projected['held_claims'] if c != old]
+        projected['held_claims'].extend({**old,**t} for t in tail)
+        if already_present:
             continue
         matches=[{'url':u,'normalized_url':normalized_reference(u),'provider_urls':[registry[normalized_reference(u)]], 'kind':'SEARCH_SOURCE_REFERENCE','claim_verified':False} for u in urls]
-        projected['fields'][dest]={'value':value, 'citations':list(dict.fromkeys([*urls,*(prior or {}).get('citations',[])])),
-             'evidence_ids':(prior or {}).get('evidence_ids',['web:'+result['response_id']+':'+dest]), 'clauses':[f['text'] for f in fragments],
+        projected['fields'][dest]={'value':combined, 'citations':list(dict.fromkeys([*urls,*(prior or {}).get('citations',[])])),
+             'evidence_ids':(prior or {}).get('evidence_ids',['web:'+result['response_id']+':'+dest]), 'clauses':[f['text'] for f in fragments] + (prior or {}).get('clauses',[]),
              'fragments':[*fragments,*(prior or {}).get('fragments',[])], 'reference_matches':[*matches,*(prior or {}).get('reference_matches',[])],
              'citation_kind':'SEARCH_SOURCE_REFERENCE','recovery_basis':'VALIDATED_RETAINED_TEXT_NOT_ORIGINAL_RESPONSE'}
         projected['retained_fragments_projected']=True

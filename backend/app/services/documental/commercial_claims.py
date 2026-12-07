@@ -1,13 +1,8 @@
-"""Conservative, deterministic claim separation; never rewrite unsupported facts.
-
-Boundaries are complete sentences/list items, never individual trigger words.
-Mixed sentences remain held: removing a qualifier or negation could change truth.
-This classifies risk, not factual correctness or manufacturer/rights status.
-"""
+"""Conservative claim separation with traceable, independent commercial spans."""
 import re
 import unicodedata
 
-POLICY = "commercial-claims-v6"
+POLICY = "commercial-claims-v7"
 RULES = (
     ("UNCERTAIN", r"no hay evidencia|no (?:fue|est[aá]) verificad|sin respaldo|sin declarar|datos pendientes"),
     ("COMPOSITION", r"(?:\d+(?:[.,]\d+)?\s*%|\b\w+(?:\s+y\s+\w+)?\s+por ciento\b)|\b(?:ingredientes?|composici[oó]n|f[oó]rmula)\b|\b(?:elaborad[oa]|formulad[oa])\s+con\b|\ba base de\b|\bcontiene\s+(?!\d+(?:[.,]\d+)?\s*(?:unidades?|envases?|sobres?|c[aá]psulas?|comprimidos?|g|kg|ml|litros?)\s*[.!?]?\s*$)"),
@@ -29,6 +24,27 @@ REQUIRED = {
     "HEALTH_PURPOSE": "Respaldo específico de finalidad sanitaria y revisión humana",
     "HEALTH": "Respaldo específico de la afirmación sanitaria y revisión humana",
 }
+PRESENTATION_PREFIX = re.compile(
+    r"\b(?:presentaci[oó]n|presentad[oa]s?\s+en|se\s+presenta\s+en|formato|envase|"
+    r"contenido(?:\s+neto)?|peso\s+neto)\b.{0,60}\b\d+(?:[.,]\d+)?\s*"
+    r"(?:kg|mg|g|grs?|gramos?|ml|l|litros?|mililitros?)\b\.?$",
+    re.I,
+)
+ALLERGEN_BOUNDARY = re.compile(
+    r",\s*(?=(?:(?:y|es)\s+)?(?:sin\s+gluten|libre\s+de\s+gluten|(?:no\s+)?"
+    r"(?:contiene|apto\s+para)\s+(?:gluten|cel[ií]ac[oa]s?))\b)"
+    r"|\s+y\s+(?=(?:es\s+)?(?:apto\s+para\s+cel[ií]ac[oa]s?|libre\s+de\s+gluten)\b)",
+    re.I,
+)
+AFTER_GLUTEN = re.compile(
+    r"\b(?:libre\s+de|sin)\s+gluten,\s*(?=presentad[oa]s?\s+en\b)", re.I
+)
+DEPENDENCY = re.compile(
+    r"\b(?:si|aunque|salvo|excepto|solo|s[oó]lo|siempre|nunca|puede|podr[ií]a|"
+    r"seg[uú]n|gracias|debido|porque|pero|ni|cuando|mientras|hasta|depende|[uú]nicamente|exclusivamente)\b"
+    r"|\ba\s+condici[oó]n\b|\b(?:en\s+caso\s+de|\ba\s+menos\s+que)\b",
+    re.I,
+)
 
 
 def key(text):
@@ -48,22 +64,38 @@ def split(text, field):
 
 
 def independent_parts(part):
-    """Recover only an unconditional prefix before an explicit technical clause.
+    """Recover unconditional commercial spans at explicit technical boundaries.
 
     Keep the complete technical tail (including its qualifiers) for review.
     Never split a denial, condition, causal claim, allergen list or dosage.
     Offsets/parent text make each extraction auditable; this is not verification.
     """
+    if DEPENDENCY.search(part):
+        return [(part, 0, len(part))]
+    boundary = ALLERGEN_BOUNDARY.search(part)
+    if boundary:
+        prefix = part[:boundary.start()].strip()
+        tail_start = boundary.end()
+        if (
+            PRESENTATION_PREFIX.search(prefix)
+            and not re.search(r"\b(?:no|sin)\b", prefix, re.I)
+            and not any(rule.search(prefix) for _, rule in COMPILED)
+        ):
+            return [(prefix, 0, len(prefix)), (part[tail_start:], tail_start, len(part))]
+    boundary = AFTER_GLUTEN.search(part)
+    if boundary and not re.search(r"\bno\b", part, re.I):
+        tail = part[boundary.end():]
+        if PRESENTATION_PREFIX.fullmatch(tail) and not any(rule.search(tail) for _, rule in COMPILED):
+            end = part.index(",", boundary.start(), boundary.end())
+            return [(part[:end], 0, end), (tail, boundary.end(), len(part))]
     boundary = re.search(r"(?<!\d),\s*(?=(?:elaborad[oa]|formulad[oa])\s+con\b|(?:que\s+)?contiene\b|(?:con\s+)?(?:un\s+)?\d+(?:[.,]\d+)?\s*%)", part, re.I)
-    if not boundary:
+    if not boundary or re.search(r"\b(?:no|sin)\b", part, re.I):
         return [(part, 0, len(part))]
     prefix = part[:boundary.start()].strip()
-    if re.search(r"\b(?:no|sin|si|aunque|salvo|excepto|solo|s[oó]lo|siempre|nunca|puede|podr[ií]a|seg[uú]n|gracias|debido|porque|pero|ni)\b", part, re.I):
-        return [(part, 0, len(part))]
     if any(rule.search(prefix) for _, rule in COMPILED) or not re.search(r"[a-záéíóúñ]{3}", prefix, re.I):
         return [(part, 0, len(part))]
     tail_start = boundary.end()
-    return [(prefix, 0, boundary.start()), (part[tail_start:], tail_start, len(part))]
+    return [(prefix, 0, len(prefix)), (part[tail_start:], tail_start, len(part))]
 
 
 def separate(text, field, citations):
@@ -91,7 +123,11 @@ def separate(text, field, citations):
     # following sentence. Original quoted text and offsets remain unchanged.
     def rendered(p):
         value = p["text"]
-        return value + "." if p.get("original_text") and not value.endswith((".", "!", "?")) else value
+        if p.get("original_text") and field in {"description", "short_description", "seo_description", "details", "characteristics"}:
+            value = value[:1].upper() + value[1:]
+            if not value.endswith((".", "!", "?")):
+                value += "."
+        return value
     return delimiter.join(rendered(p) for p in safe), safe, held
 
 
@@ -180,6 +216,8 @@ def filter_candidates(fields, held_claims):
         if not isinstance(candidate.get("value"), str):
             continue
         value, fragments, held = separate(candidate["value"], field, candidate.get("citations", []))
+        preserve_traces(fragments, candidate.get("fragments", []))
+        preserve_traces(held, candidate.get("fragments", []))
         # A retained technical ingredient cannot migrate into ordinary copy by
         # removing its heading or rearranging its descriptive content words.
         anchors = restricted_terms(all_held)
@@ -198,8 +236,12 @@ def filter_candidates(fields, held_claims):
         if not kept:
             fields.pop(field)
         elif held:
-            value = (", " if field == "seo_keywords" else "\n").join(f["text"] for f in kept)
+            if anchor_blocked:
+                value = (", " if field == "seo_keywords" else "\n").join(f["text"] for f in kept)
             candidate.update(value=value, clauses=[f["text"] for f in kept], fragments=kept)
+            candidate["citations"] = list(dict.fromkeys(u for f in kept for u in f["citations"]))
+            if "reference_matches" in candidate:
+                candidate["reference_matches"] = [r for r in candidate["reference_matches"] if r.get("url") in candidate["citations"]]
 
 
 
@@ -210,7 +252,8 @@ def no_applicable(text):
 def preserve_traces(fragments, prior):
     for fragment in fragments:
         source=next((p for p in prior if key(p.get('text',''))==key(fragment['text'])),None)
-        if source and source.get('original_text'):
-            fragment.update(original_text=source['original_text'],span=source.get('span'),
-                            source_quote=source.get('source_quote',source['text']),source_field=source.get('source_field'))
+        if source:
+            fragment.update({k: source[k] for k in ('original_text', 'span', 'source_quote', 'source_field', 'citations') if k in source})
+            if source.get('original_text'):
+                fragment.setdefault('source_quote', source['text'])
     return fragments

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from app.services.documental import commercial_claims as claims
 from app.services.documental.commercial_editorial_composition import compose, assess
-from app.services.documental.openai_web_research import project_retained
+from app.services.documental.openai_web_research import cited_tag_candidates, project_retained
 from app.services.documental.research_diagnostics import reference_statistics
 
 PATH = (
@@ -219,6 +219,75 @@ def test_composition_preserves_specific_existing_attributes_instead_of_overwriti
     }
     compose(fields)
     assert fields["details"]["value"] == "Envase de cartón reciclable."
+
+
+@pytest.mark.parametrize(("mixed", "commercial"), [
+    ("Presentado en una tableta de 150 gramos, es libre de gluten y tiene certificación de origen.",
+     "Presentado en una tableta de 150 gramos."),
+    ("Galleta con 60% de avena, libre de gluten, presentada en caja de 125,5 g.",
+     "Presentada en caja de 125,5 g."),
+    ("Presentación individual de 250 ml, sin gluten.", "Presentación individual de 250 ml."),
+])
+def test_recover_explicit_presentation_with_exact_trace(mixed, commercial):
+    urls = ["https://product.example.org/regular"]
+    value, fragments, held = claims.separate(mixed, "short_description", urls)
+    assert value == commercial
+    assert len(fragments) == len(held) == 1
+    for trace in [*fragments, *held]:
+        assert trace["original_text"] == mixed
+        assert mixed[slice(*trace["span"])] == trace["text"]
+        assert trace["citations"] == urls
+    assert not held[0]["approvable_as_web_content"]
+
+
+@pytest.mark.parametrize("mixed", [
+    "Presentado en una tableta de 150 gramos, es libre de gluten sólo si permanece cerrado.",
+    "No se presenta en una tableta de 150 gramos, es libre de gluten.",
+    "Libre de gluten, presentado en tableta de 150 gramos cuando se exporta.",
+    "Libre de gluten, a menos que esté presentado en caja de 500 g.",
+    "Exclusivamente para la variante sin gluten, presentado en tableta de 150 gramos.",
+])
+def test_presentation_requires_independence_from_restrictions(mixed):
+    value, fragments, held = claims.separate(mixed, "description", [])
+    assert not value and not fragments and held[0]["text"] == mixed
+
+
+def test_uncited_tag_has_its_own_reference_and_requires_an_independent_phrase():
+    def source(text, url):
+        return {"value": text, "citations": [url], "reference_matches": [{"url": url}],
+                "fragments": [{"text": text, "citations": [url]}]}
+
+    fields = {
+        "title": source("Kit de limpieza Delta 500 ml", "https://product.example.org/a"),
+        "details": source("Textura cremosa al calentarse", "https://product.example.org/b"),
+        "presentation": source("Envase individual de 500 ml", "https://product.example.org/c"),
+    }
+    tags = cited_tag_candidates(["Delta", "500 ml", "envase individual", "Kit Delta", "textura cremosa", "delta"], fields)
+    assert tags["value"] == "Delta, 500 ml, envase individual"
+    assert {f["text"]: f["citations"] for f in tags["fragments"]} == {
+        "Delta": ["https://product.example.org/a"],
+        "500 ml": ["https://product.example.org/a"],
+        "envase individual": ["https://product.example.org/c"],
+    }
+    claims.filter_candidates({"seo_keywords": tags}, [{"text": "Delta", "field": "ingredients", "code": "COMPOSITION"}])
+    assert tags["value"] == "500 ml, envase individual"
+    assert tags["fragments"][-1]["citations"] == ["https://product.example.org/c"]
+
+
+def test_independent_cited_packaging_allows_short_summary_and_developed_copy():
+    fields = {
+        "description": {"value": "Jabón de textura suave al calentarse.", "citations": ["https://product.example.org/detail"]},
+        "presentation": {"value": "Envase de 250 ml.", "citations": ["https://product.example.org/format"]},
+    }
+    compose(fields)
+    assert fields["short_description"]["value"] == "Jabón de textura suave al calentarse."
+    assert fields["description"]["value"] == "Jabón de textura suave al calentarse.\n\nEnvase de 250 ml."
+    assert [p["citations"] for p in fields["description"]["fragments"]] == [
+        ["https://product.example.org/detail"], ["https://product.example.org/format"],
+    ]
+    first = deepcopy(fields)
+    compose(fields)
+    assert fields == first
 
 
 @pytest.mark.parametrize('label,expected', [
