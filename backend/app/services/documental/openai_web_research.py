@@ -69,8 +69,10 @@ def cited_tag_candidates(hints, fields):
             if (
                 fragment.get("citations")
                 and not weak(text)
+                and not claims.NEGATION.search(text)
+                and not claims.CONDITION.search(text)
                 and not claims.DEPENDENCY.search(text)
-                and not re.search(r"\b(?:no|sin|ni|excluye|al|durante|antes|despu[eé]s)\b", text, re.I)
+                and not re.search(r"\b(?:al|antes|despu[eé]s)\b", text, re.I)
             ):
                 passages.append((name, row, fragment))
 

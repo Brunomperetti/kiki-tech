@@ -252,14 +252,20 @@ def test_presentation_requires_independence_from_restrictions(mixed):
     assert not value and not fragments and held[0]["text"] == mixed
 
 
-def test_uncited_tag_has_its_own_reference_and_requires_an_independent_phrase():
+@pytest.mark.parametrize("qualified_source", [
+    "Textura cremosa al calentarse.",
+    "Tampoco tiene textura cremosa.",
+    "Textura cremosa bajo refrigeración.",
+    "Textura cremosa solamente en caliente.",
+])
+def test_uncited_tag_has_its_own_reference_and_requires_an_independent_phrase(qualified_source):
     def source(text, url):
         return {"value": text, "citations": [url], "reference_matches": [{"url": url}],
                 "fragments": [{"text": text, "citations": [url]}]}
 
     fields = {
         "title": source("Kit de limpieza Delta 500 ml", "https://product.example.org/a"),
-        "details": source("Textura cremosa al calentarse", "https://product.example.org/b"),
+        "details": source(qualified_source, "https://product.example.org/b"),
         "presentation": source("Envase individual de 500 ml", "https://product.example.org/c"),
     }
     tags = cited_tag_candidates(["Delta", "500 ml", "envase individual", "Kit Delta", "textura cremosa", "delta"], fields)

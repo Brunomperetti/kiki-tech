@@ -6,7 +6,6 @@ receipts and the versioned editor. No new DB, provider, scheduler or credentials
 from copy import deepcopy
 from datetime import timedelta, datetime
 import json
-import re
 from uuid import uuid4
 from sqlalchemy import select
 from app.database.models import CatalogSnapshot, KikiEcommAiDailySlot
@@ -105,7 +104,7 @@ def validate(generated, ctx, identity):
             # A bag of words cannot establish the scope of a negation.
             # Preserve the entire negative proposition verbatim (except
             # whitespace/case), rather than risk inverting an exclusion.
-            negation = re.compile(r'\b(?:no|sin|excepto|ni|nunca|tampoco|salvo|excluye|excluidos?|excluidas?)\b', re.I)
+            negation = claims.NEGATION
             negative_sources = [s['value'] for s in sources if negation.search(s['value'])]
             if negative_sources or negation.search(value):
                 def normalize(text):
@@ -123,7 +122,7 @@ def validate(generated, ctx, identity):
                         raise ValueError('Una afirmación positiva utiliza palabras de un respaldo negativo')
             # Qualifiers belong to the assertion, not just its word inventory.
             # A source saying "creamy when heated" cannot support "creamy".
-            conditional = re.compile(r'\b(?:si|cuando|mientras|salvo|excepto|seg[uú]n|depende|durante|bajo|solamente|s[oó]lo)\b|\bal\s+\w+(?:ar|er|ir)(?:se)?\b|\b(?:antes|despu[eé]s)\s+de\b', re.I)
+            conditional = claims.CONDITION
             def scoped(text):
                 return ' '.join(text.casefold().split()).rstrip('. ')
             conditions = {scoped(c) for s in sources for c in claims.split(s['value'], key) if conditional.search(c)}

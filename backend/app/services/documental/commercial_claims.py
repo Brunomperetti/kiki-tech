@@ -2,7 +2,7 @@
 import re
 import unicodedata
 
-POLICY = "commercial-claims-v7"
+POLICY = "commercial-claims-v8"
 RULES = (
     ("UNCERTAIN", r"no hay evidencia|no (?:fue|est[aá]) verificad|sin respaldo|sin declarar|datos pendientes"),
     ("COMPOSITION", r"(?:\d+(?:[.,]\d+)?\s*%|\b\w+(?:\s+y\s+\w+)?\s+por ciento\b)|\b(?:ingredientes?|composici[oó]n|f[oó]rmula)\b|\b(?:elaborad[oa]|formulad[oa])\s+con\b|\ba base de\b|\bcontiene\s+(?!\d+(?:[.,]\d+)?\s*(?:unidades?|envases?|sobres?|c[aá]psulas?|comprimidos?|g|kg|ml|litros?)\s*[.!?]?\s*$)"),
@@ -38,6 +38,14 @@ ALLERGEN_BOUNDARY = re.compile(
 )
 AFTER_GLUTEN = re.compile(
     r"\b(?:libre\s+de|sin)\s+gluten,\s*(?=presentad[oa]s?\s+en\b)", re.I
+)
+NEGATION = re.compile(
+    r"\b(?:no|sin|excepto|ni|nunca|tampoco|salvo|excluye|excluidos?|excluidas?)\b", re.I
+)
+CONDITION = re.compile(
+    r"\b(?:si|cuando|mientras|salvo|excepto|seg[uú]n|depende|durante|bajo|solamente|s[oó]lo)\b"
+    r"|\bal\s+\w+(?:ar|er|ir)(?:se)?\b|\b(?:antes|despu[eé]s)\s+de\b",
+    re.I,
 )
 DEPENDENCY = re.compile(
     r"\b(?:si|aunque|salvo|excepto|solo|s[oó]lo|siempre|nunca|puede|podr[ií]a|"
