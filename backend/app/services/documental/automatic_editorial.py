@@ -63,12 +63,15 @@ def context(service, row, config):
     for key, f in fields.items():
         # None of these candidates is upgraded to an approved documentary fact.
         scope = {'title': 'product_name', 'short_title': 'product_name', 'description': 'product_description'}.get(key, key)
-        for index, fragment in enumerate(claims.split(f['value'], key)):
-            if claims.separate(fragment, key, f.get('citations', []))[2]:
+        fragments = [{'text': text, 'citations': f.get('citations', [])} for text in claims.split(f['value'], key)]
+        claims.preserve_traces(fragments, f.get('fragments', []))
+        for index, fragment in enumerate(fragments):
+            text, urls = fragment['text'], fragment['citations']
+            if claims.separate(text, key, urls)[2]:
                 continue
-            candidates.append({'id': f'{key}:{index}', 'field': scope, 'value': fragment, 'state': 'CANDIDATE', 'verified': False,
-                               'document_id': None, 'document_version': None, 'quote': 'Resumen candidato; no transcripción: ' + fragment,
-                               'citations': f.get('citations', []), 'reference_matches': f.get('reference_matches', [])})
+            candidates.append({'id': f'{key}:{index}', 'field': scope, 'value': text, 'state': 'CANDIDATE', 'verified': False,
+                               'document_id': None, 'document_version': None, 'quote': 'Resumen candidato; no transcripción: ' + text,
+                               'citations': urls, 'reference_matches': [r for r in f.get('reference_matches', []) if r.get('url') in urls]})
     # Catalogue identity is declared API context, never a verified maker fact.
     for key, field in (('product_name', 'product_name'), ('brand', 'brand'), ('variant_description', 'presentation')):
         value = row['expected_identity_v2'].get(key)
@@ -140,16 +143,22 @@ def validate(generated, ctx, identity):
                 raise ValueError('Redacción fuera del límite SEO del canal')
             if key == 'seo_keywords':
                 tags = []
-                for tag in value.split(','):
-                    tag = tag.strip()
+                for fragment in fragments:
+                    tag = fragment['text']
                     repeated_title = len(tag.split()) > 1 and any(claims.key(tag) == claims.key(c['value']) for c in ctx['candidates'] if c['field'] == 'product_name')
                     if not tag or len(tag) > 60 or len(tag.split()) > 4 or repeated_title:
                         raise ValueError('Tags: usar términos individuales, no el título completo')
                     if claims.key(tag) not in {claims.key(t) for t in tags}:
                         tags.append(tag)
+                        fragment['citations'] = list(dict.fromkeys(
+                            url for eid in checked['tag_evidence_ids'][tag] for url in by_id[eid]['citations']
+                        ))
                 value = ', '.join(tags)
+                fragments = [fragment for fragment in fragments if fragment['text'] in tags]
+                urls = list(dict.fromkeys(url for fragment in fragments for url in fragment['citations']))
+                checked.pop('tag_evidence_ids')
             accepted[key] = {**checked, 'value': value, 'clauses': [f['text'] for f in fragments], 'fragments': fragments,
-                             'citations': urls, 'reference_matches': [r for s in sources for r in s['reference_matches']],
+                             'citations': urls, 'reference_matches': [r for s in sources for r in s['reference_matches'] if r.get('url') in urls],
                              'citation_kind': 'SEARCH_SOURCE_REFERENCE' if urls else 'CATALOG_CONTEXT',
                              'input_candidate_ids': checked['evidence_ids'], 'editorial_candidate': True}
             accepted[key]['evidence_ids'] = ['web:' + ctx['research']['response_id'] + ':editorial:' + key]

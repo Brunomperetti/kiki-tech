@@ -456,7 +456,9 @@ def test_revalidate_stored_response_is_audited_idempotent_and_offline(engine, co
             trace["native_annotations"][0].pop("type", None)
         rows = deepcopy(db.get(SourceIntakeJob, job["id"]).items)
         source = 'OAIWEB:synthetic-stored'
-        original = {"state": "FAILED", "failure": {"code": "OPENAI_NO_NATIVE_CITATIONS"}, "model": "gpt-4.1-mini", "job_id": job["id"], "ecomm_id": IDENT, "identity": rows[0]["expected_identity_v2"], "provider_response_id": raw["id"], "provider_trace": trace, "usage_reported": web.reported_usage(raw), "finished_at": (now() - timedelta(hours=age_hours)).isoformat(), "reservation": {"tool_calls_reserved": 4}, "cost": {"usd": None, "kind": "UNKNOWN"}}
+        # The trace is bounded. Its retained tool records cannot override metering.
+        reported = {**web.reported_usage(raw), "web_tool_calls": 2, "search_calls": 2}
+        original = {"state": "FAILED", "failure": {"code": "OPENAI_NO_NATIVE_CITATIONS"}, "model": "gpt-4.1-mini", "job_id": job["id"], "ecomm_id": IDENT, "identity": rows[0]["expected_identity_v2"], "provider_response_id": raw["id"], "provider_trace": trace, "usage_reported": reported, "finished_at": (now() - timedelta(hours=age_hours)).isoformat(), "reservation": {"tool_calls_reserved": 4}, "cost": {"usd": None, "kind": "UNKNOWN"}}
         db.add(CatalogSnapshot(source=source, payload=[original]))
         rows[0].update(state="BLOCKED")
         rows[0]["automation"].update(openai_attempt=source, openai_diagnostic={"synthetic": True, "failure": original["failure"]})
@@ -486,6 +488,7 @@ def test_revalidate_stored_response_is_audited_idempotent_and_offline(engine, co
         event = receipt["validation_history"][0]
         assert event["new_paid_requests"] == 0 and event["network_requests"] == 0
         assert event["result"]["researched_at"] == original["finished_at"]
+        assert event["result"]["usage"] == reported
         preview = cards(flow, job["id"])["items"][0]
         assert not preview["approved"]
         assert preview["web_research"]["fresh"] is (age_hours == 0)

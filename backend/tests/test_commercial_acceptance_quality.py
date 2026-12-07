@@ -290,6 +290,24 @@ def test_independent_cited_packaging_allows_short_summary_and_developed_copy():
     assert fields == first
 
 
+def test_editorial_tags_keep_sources_by_term_after_saved_copy_is_validated():
+    from app.services.documental.automatic_editorial import validate
+
+    urls = ["https://product.example.org/name", "https://product.example.org/format"]
+    candidates = [
+        {"id": str(i), "value": text, "field": field, "state": "CANDIDATE", "verified": False,
+         "citations": [url], "reference_matches": [{"url": url}], "quote": text}
+        for i, (text, field, url) in enumerate(zip(["Jabón Delta", "250 ml"], ["product_name", "presentation"], urls))
+    ]
+    fields, held = validate({"seo_keywords": {"value": "Delta, 250 ml", "evidence_ids": ["0", "1"]}},
+                            {"candidates": candidates, "research": {"response_id": "resp_synthetic"}},
+                            {"product_name": "Jabón Delta x 250 ml"})
+    assert not held
+    assert [(f["text"], f["citations"]) for f in fields["seo_keywords"]["fragments"]] == [
+        ("Delta", [urls[0]]), ("250 ml", [urls[1]]),
+    ]
+
+
 @pytest.mark.parametrize('label,expected', [
  ('Turrón de Alicante X 150 Grs', None),
  ('Bebida x500ml', None),

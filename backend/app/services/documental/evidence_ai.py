@@ -76,7 +76,7 @@ def validate_candidates(fields, candidates):
         ids = row.get("evidence_ids")
         if not isinstance(ids, list) or not ids or any(not isinstance(i, str) or i not in by_id for i in ids):
             raise ValueError("Tags sin referencias válidas")
-        tags, used = [], []
+        tags, used = {}, []
         for tag in split(row["text"], key):
             if separate(tag, key, [])[2]:
                 continue
@@ -85,12 +85,12 @@ def validate_candidates(fields, candidates):
                 item = _validate_supported({key: {"text": tag, "evidence_ids": relevant}}, by_id, allow_fields=COPY_FIELDS, candidate_mode=True)[key]
             except ValueError:
                 continue
-            tags.append(item["value"])
+            tags[item["value"]] = item["evidence_ids"]
             used.extend(item["evidence_ids"])
         if not tags:
             raise ValueError("Ningún tag conserva respaldo admisible")
-        value = ", ".join(dict.fromkeys(tags))
-        accepted[key] = {"value": value, "evidence_ids": list(dict.fromkeys(used)), "clauses": list(dict.fromkeys(tags))}
+        value = ", ".join(tags)
+        accepted[key] = {"value": value, "evidence_ids": list(dict.fromkeys(used)), "clauses": list(tags), "tag_evidence_ids": tags}
     return accepted
 
 
