@@ -40,5 +40,9 @@ PYTHONPATH=backend python integration/replay_commercial_receipts.py \
 - [x] Trazas auténticas, comparación por campo y vigencia comprobada.
 - [x] Presentación independiente, condiciones y negaciones, tags con citas y separación de afirmaciones críticas.
 - [x] Jerarquía de la captura y candidatos sujetos a revisión humana.
+- [x] Backend completo y Ruff. CI ejecutó 2.027 pruebas.
+- [x] PostgreSQL 18 descartable. Las 38 pruebas comerciales verificaron concurrencia, revalidación, taxonomía, multimedia y lotes con cero llamadas externas.
 - [x] TypeScript y builds de demo, integración y producción.
+- [x] Playwright demo. CI ejecutó 64 pruebas en escritorio y móvil.
+- [x] Playwright conectado. El escenario de aceptación pasó en escritorio y móvil con FastAPI, PostgreSQL 18.7 descartable, contenedores de aplicación sin red y Tiendanube simulada. Se verificó el guardado, el envío oculto y la actualización sin duplicar el producto en el destino de prueba. [Ficha escritorio](../frontend/artifacts/acceptance-quality-desktop.png) · [Ficha móvil](../frontend/artifacts/acceptance-quality-mobile.png) · [Envío escritorio](../frontend/artifacts/acceptance-quality-sent-desktop.png) · [Envío móvil](../frontend/artifacts/acceptance-quality-sent-mobile.png)
 - [ ] Aceptación comercial de Bruno, incluida la discrepancia de textura y el respaldo de fabricante y multimedia.
