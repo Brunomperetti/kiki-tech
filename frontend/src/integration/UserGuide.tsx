@@ -97,6 +97,22 @@ const chapters = [
       "En Configuración o Conexiones, consultá el estado de las integraciones. Si una opción está deshabilitada, no fuerces el proceso: puede depender de permisos o configuración.",
     ],
   },
+  {
+    target: "catalog" as const,
+    title: "9. Enviar productos a Tiendanube",
+    where: "Mi catálogo → Seleccionar variante → De tu catálogo a Tiendanube",
+    steps: [
+      "Buscá por nombre, SKU, EAN o Ecomm ID y seleccioná la variante exacta en la tabla. También podés abrir Ver ficha y pulsar Generar ficha comercial de este producto. Comprobá SKU, código de barras y presentación.",
+      "1. Completar productos: si ya existe un lote o investigación guardada, recuperalo en Herramientas avanzadas. Si está disponible, usá Revalidar respuesta guardada · sin nueva consulta paga. Conserva la fecha original; no renueva la vigencia ni aprueba campos.",
+      "Si necesitás una investigación nueva y está autorizada, revisá Opciones de investigación y consumo, el proveedor y el límite habilitado. Pulsá Completar productos → Confirmar y completar. Esperá el resultado; no repitas por una demora. Hasta 20 es capacidad técnica, no autorización de consumo o envío.",
+      "2. Aprobar fichas: revisá identidad, títulos, descripciones, presentación, marca, características, SEO y fuentes. Marcá Usar propuesta respaldada sólo en los campos correctos; desmarcar conserva el valor anterior. Dejá pendientes los datos dudosos y no apruebes si hay un conflicto de identidad.",
+      "Elegí la categoría y subcategoría reales de Tiendanube. Revisá los tags sugeridos y, si corresponden, marcá Agregar estos términos conservando los tags del destino. Incorporá únicamente imágenes y videos de esa variante con permiso documentado. No inventes datos faltantes ni derechos.",
+      "Pulsá Aprobar ficha (o Aprobar las fichas elegibles). Esto guarda la selección en KIKI; todavía no envía nada. Una ficha parcial puede enviarse oculta sólo si el sistema lo permite y existe autorización.",
+      "3. Enviar a Tiendanube: marcá la ficha aprobada y pulsá Enviar a Tiendanube para abrir la previsualización. Revisá si se crea un producto nuevo o se actualiza un destino oculto vinculado, el título, SKU/GTIN, categorías, tags, campos elegidos y pendientes. No confirmes si el destino es visible o no coincide.",
+      "Si la previsualización es correcta y el envío está autorizado, pulsá Confirmar envío de la cantidad de fichas seleccionadas. Revisá el comprobante, el ID remoto y la visibilidad comprobada. Si aparece Ver en Tiendanube, abrilo para contrastar los datos guardados.",
+      "Dejá el producto oculto. El enriquecimiento no modifica precios ni stock; un alta nueva puede quedar con precio cero e inventario infinito. Configurá precio, inventario, logística y contenido por separado y con autorización antes de una eventual publicación. Si el resultado es incierto, revisá el comprobante y no repitas el envío a ciegas.",
+    ],
+  },
 ];
 
 export type GuideTarget = (typeof chapters)[number]["target"];
