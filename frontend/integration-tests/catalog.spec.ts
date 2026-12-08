@@ -119,6 +119,25 @@ async function mockCatalog(page: Page, body: unknown, status = 200) {
     .click();
 }
 
+test("la guía de Tiendanube es buscable y lleva al catálogo sin enviar", async ({
+  page,
+}) => {
+  await login(page);
+  const guide = page.locator("#guia-de-uso");
+  await guide.locator(":scope > summary").click();
+  await guide.getByRole("searchbox", { name: "Buscar en la guía" }).fill("confirmar envio");
+  const chapter = guide.locator(".k-user-guide-chapter");
+  await expect(chapter).toHaveCount(1);
+  await chapter.locator("summary").click();
+  await expect(chapter).toContainText("9. Enviar productos a Tiendanube");
+  await expect(chapter).toContainText("Completar productos");
+  await expect(chapter).toContainText("Aprobar fichas");
+  await expect(chapter).toContainText("Confirmar envío");
+  await expect(chapter).toContainText("Dejá el producto oculto");
+  await chapter.getByRole("button", { name: "Ir a esta función" }).click();
+  await expect(page.getByRole("textbox", { name: "Buscar productos" })).toBeFocused();
+});
+
 test("seis variantes persistidas, indicadores del backend y capturas", async ({
   page,
 }, info) => {
