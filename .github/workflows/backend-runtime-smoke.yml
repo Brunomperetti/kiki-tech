@@ -1,0 +1,16 @@
+name: Backend runtime smoke
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-runtime-smoke.yml'
+jobs:
+  runtime-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production backend image
+        run: docker build -t kiki-runtime -f backend/Dockerfile backend
+      - name: Parse documentary description in final image
+        run: |
+          docker run --rm --entrypoint python kiki-runtime -c 'from document_reader.product_structured import commercial_sentences; assert commercial_sentences("<p>Producto de prueba con descripción comercial.</p>") == "Producto de prueba con descripción comercial."'
