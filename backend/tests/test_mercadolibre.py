@@ -527,3 +527,11 @@ def test_reconnect_only_existing_seller(db, returned_id):
     assert saved.user_id == "7"
     assert service._decrypt(saved.access_token) == ("new" if returned_id == 7 else "old")
     assert len(transport.calls) == 2
+
+
+def test_oauth_callback_query_excluded_from_access_log():
+    from api_launcher import redact_ml_callback
+    path = "/api/mercadolibre/callback"
+    record = SimpleNamespace(args=("client", "GET", path + "?code=sample&state=sample", "1.1", 303))
+    assert redact_ml_callback(record)
+    assert record.args == ("client", "GET", path, "1.1", 303)
