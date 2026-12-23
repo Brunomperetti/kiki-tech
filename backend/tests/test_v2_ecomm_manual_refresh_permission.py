@@ -86,3 +86,18 @@ def test_v2_capabilities_include_only_ecomm_manual_refresh_when_enabled():
             ] is False
     finally:
         engine.dispose()
+
+
+def test_ml_reconnect_does_not_grant_other_operations():
+    config = settings(kiki_v2_writes_enabled=False)
+    path = "/api/mercadolibre/reconnect-url"
+    with patch.object(v2, "get_settings", return_value=config):
+        with pytest.raises(HTTPException):
+            v2.guard_request(path, "POST", None)
+        config.kiki_v2_ml_reconnect_enabled = True
+        v2.guard_request(path, "POST", None)
+        for other in ("/api/mercadolibre/auth-url", "/api/mercadolibre/sync",
+                      "/api/ecomm-app/stage/manual/start", "/api/tiendanube/import-csv"):
+            with pytest.raises(HTTPException) as exc:
+                v2.guard_request(other, "POST", None)
+            assert exc.value.status_code == 403

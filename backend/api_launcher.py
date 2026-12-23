@@ -6,6 +6,7 @@ before PID 1 exits, preserving Uvicorn's normal lifespan shutdown.
 PR_SET_PDEATHSIG handles unexpected parent death as a separate fallback.
 """
 import ctypes
+import logging
 import os
 import signal
 import sys
@@ -49,6 +50,16 @@ def start_shutdown_watch():
     Thread(target=watch, name="kiki-api-shutdown", daemon=True).start()
 
 
+def redact_ml_callback(record):
+    # Uvicorn includes the query string in the access log's third argument.
+    args = record.args
+    if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+        path = args[2].partition("?")[0]
+        if path.rstrip("/") == "/api/mercadolibre/callback":
+            record.args = (*args[:2], path, *args[3:])
+    return True
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("Puerto requerido.")
@@ -59,6 +70,7 @@ def main():
     start_shutdown_watch()
     # Run in-process: os.execv would destroy the shutdown watcher thread.
     import uvicorn
+    logging.getLogger("uvicorn.access").addFilter(redact_ml_callback)
     uvicorn.run("app.main:app", host="0.0.0.0", port=port)
 
 

@@ -69,6 +69,7 @@ def capabilities(db, synthetic=False, *, reader_probe=False):
         "contract": "kiki-same-origin-v2-1",
         "synthetic": synthetic,
         "enabled": config.kiki_v2_enabled,
+        "ml_reconnect": config.kiki_v2_ml_reconnect_enabled and not synthetic,
         "writes": config.kiki_v2_writes_enabled,
         "connections": config.kiki_v2_connections_enabled,
         "ecomm_manual_refresh": manual_ecomm_refresh_permitted(config),
@@ -146,6 +147,10 @@ def guard_request(path, method, db):
         return
     if not config.kiki_v2_enabled:
         raise HTTPException(404, "KIKI Tech 2.0 deshabilitado.")
+    if method == "POST" and path == "/api/mercadolibre/reconnect-url":
+        if not config.kiki_v2_ml_reconnect_enabled:
+            raise HTTPException(403, "Reconexión deshabilitada.")
+        return
     if method != "GET" and not config.kiki_v2_writes_enabled:
         raise HTTPException(403, "KIKI Tech 2.0 está en modo de sólo lectura.")
     if method == "POST" and path == "/api/ecomm-app/stage/manual/start":

@@ -48,6 +48,11 @@ export type ConnectionStatus = {
     current_publication_verified: false;
   };
 };
+export function canReconnect(data?: ConnectionStatus) {
+  return production && capabilities?.ml_reconnect === true &&
+    capabilities.synthetic === false && data?.synthetic === false &&
+    data.ml.connected === true;
+}
 const number = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0;
 const date = (v: unknown) =>
   v === null || (typeof v === "string" && Number.isFinite(Date.parse(v)));
@@ -211,13 +216,10 @@ export function useConnections(
     if (visible && enabled) wake.current?.();
   }, [visible, enabled]);
   async function operate(kind: "ecomm" | "ml" | "oauth" | "tn", file?: File) {
-    if (
-      inFlight.current ||
-      !data?.actions_enabled ||
-      !csrf ||
-      !canWrite() ||
-      (production && !capabilities?.connections)
-    )
+    const reconnect = kind === "oauth" && canReconnect(data);
+    if (!data || inFlight.current || !csrf ||
+      (!reconnect && (!data.actions_enabled || !canWrite() ||
+        (production && !capabilities?.connections))))
       return;
     if (kind === "ecomm" && data.ecomm.refresh_in_progress) return;
     const prompts = {
@@ -258,7 +260,7 @@ export function useConnections(
       const paths = {
         ecomm: "/api/ecomm-app/stage/manual/start",
         ml: "/api/mercadolibre/sync",
-        oauth: "/api/mercadolibre/auth-url",
+        oauth: reconnect ? "/api/mercadolibre/reconnect-url" : "/api/mercadolibre/auth-url",
         tn: "/api/tiendanube/import-csv",
       };
       const body = kind === "tn" ? new FormData() : undefined;
@@ -291,8 +293,8 @@ export function useConnections(
           );
         if (
           production &&
-          data.external_oauth_allowed &&
-          capabilities?.connections
+          !data.synthetic && !capabilities?.synthetic &&
+          (reconnect || (data.external_oauth_allowed && capabilities?.connections))
         ) {
           location.assign(target.href);
           return;

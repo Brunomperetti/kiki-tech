@@ -1,6 +1,6 @@
 import { production, capabilities, canWrite } from "./runtime";
 import { captureDate } from "./catalog-adapter";
-import type { ConnectionStatus } from "./connections";
+import { canReconnect, type ConnectionStatus } from "./connections";
 import "./connections.css";
 
 export function ConnectionCenter({
@@ -32,6 +32,7 @@ export function ConnectionCenter({
     !!onOperate &&
     canWrite() &&
     (!production || capabilities?.connections === true);
+  const oauthEnabled = enabled || (!demo && !!onOperate && canReconnect(data));
   const e = data?.ecomm,
     ml = data?.ml,
     tn = data?.tn;
@@ -55,7 +56,7 @@ export function ConnectionCenter({
           (production && !capabilities?.connections)) && (
           <p className="n-notice">
             {production
-              ? "Actualizaciones bloqueadas por configuración de KIKI Tech 2.0. Podés consultar las capturas existentes."
+              ? "Actualizaciones bloqueadas por configuración de KIKI Tech 2.0. Podés consultar las capturas existentes. La reconexión tiene un permiso independiente."
               : "Acciones bloqueadas en este entorno aislado. Para probarlas se requiere el escenario explícito de conexiones con transportes sintéticos; no se habilitan proveedores reales."}
           </p>
         )}
@@ -216,7 +217,7 @@ export function ConnectionCenter({
                 para consultar la captura.
               </p>
               <button
-                disabled={!enabled || !!busy}
+                disabled={!oauthEnabled || !!busy}
                 onClick={() => onOperate?.("oauth")}
               >
                 Reconectar Mercado Libre
@@ -224,7 +225,7 @@ export function ConnectionCenter({
             </details>
           ) : (
             <button
-              disabled={!enabled || !!busy || !ml}
+              disabled={!oauthEnabled || !!busy || !ml}
               onClick={() => onOperate?.("oauth")}
             >
               {ml?.connected

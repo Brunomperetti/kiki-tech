@@ -93,6 +93,7 @@ class Settings(BaseSettings):
     kiki_document_parser_socket: str = "/document-parser/parser.sock"
     kiki_v2_enabled: bool = False
     kiki_v2_writes_enabled: bool = False
+    kiki_v2_ml_reconnect_enabled: bool = False
     kiki_v2_connections_enabled: bool = False
     kiki_v2_ai_generation_enabled: bool = False
 

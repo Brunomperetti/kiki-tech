@@ -492,3 +492,46 @@ def test_category_attributes_are_read_only_get():
     assert result[0]["id"] == "BRAND"
     assert transport.calls[0][0] == "GET"
     assert transport.calls[0][1].endswith("/categories/MLA123/attributes")
+
+
+@pytest.mark.parametrize("returned_id", [7, 8])
+def test_reconnect_only_existing_seller(db, returned_id):
+    transport = QueueTransport([
+        {"access_token": "new", "refresh_token": "new-refresh", "expires_in": 3600},
+        {"id": returned_id},
+    ])
+    service = MercadoLibreService(db, transport)
+    service.settings = SimpleNamespace(**vars(SETTINGS), kiki_v2_enabled=True,
+                                       kiki_v2_ml_reconnect_enabled=True)
+    with pytest.raises(ValueError, match="No hay una cuenta"):
+        service.auth_url(reconnect=True)
+    now = datetime.now(timezone.utc)
+    db.add(MercadoLibreConnection(user_id="7", access_token=encrypted("old"),
+        refresh_token=encrypted("refresh"), expires_at=now, connected_at=now, updated_at=now))
+    db.commit()
+    state = parse_qs(urlparse(service.auth_url(reconnect=True)).query)["state"][0]
+    service.settings.kiki_v2_ml_reconnect_enabled = False
+    with pytest.raises(ValueError, match="deshabilitada"):
+        service.connect("code", state)
+    assert not transport.calls
+    service.settings.kiki_v2_ml_reconnect_enabled = True
+    if returned_id == 7:
+        service.connect("code", state)
+    else:
+        with pytest.raises(ValueError, match="no coincide"):
+            service.connect("code", state)
+    with pytest.raises(ValueError, match="inválido"):
+        service.connect("code", state)
+    db.expire_all()
+    saved = db.query(MercadoLibreConnection).one()
+    assert saved.user_id == "7"
+    assert service._decrypt(saved.access_token) == ("new" if returned_id == 7 else "old")
+    assert len(transport.calls) == 2
+
+
+def test_oauth_callback_query_excluded_from_access_log():
+    from api_launcher import redact_ml_callback
+    path = "/api/mercadolibre/callback"
+    record = SimpleNamespace(args=("client", "GET", path + "?code=sample&state=sample", "1.1", 303))
+    assert redact_ml_callback(record)
+    assert record.args == ("client", "GET", path, "1.1", 303)
