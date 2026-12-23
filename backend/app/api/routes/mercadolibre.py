@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -25,6 +25,19 @@ def auth_url(db: Session = Depends(get_db), _session=Depends(require_csrf)):
         return {"url": MercadoLibreService(db).auth_url()}
     except ValueError as exc:
         raise HTTPException(503, str(exc)) from exc
+
+
+@router.post("/reconnect-url")
+def reconnect_url(request: Request, db: Session = Depends(get_db), _session=Depends(require_csrf)):
+    settings = get_settings()
+    if (request.headers.get("X-Kiki-UI") != "v2"
+            or getattr(request.app.state, "local_synthetic", False)
+            or not settings.kiki_v2_enabled or not settings.kiki_v2_ml_reconnect_enabled):
+        raise HTTPException(403, "Reconexión deshabilitada.")
+    try:
+        return {"url": MercadoLibreService(db).auth_url(reconnect=True)}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.get("/callback")

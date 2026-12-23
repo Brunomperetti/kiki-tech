@@ -144,6 +144,8 @@ export async function request(path: string, options: RequestInit = {}) {
       if (
         method === "POST" &&
         !["/api/auth/login", "/api/auth/logout"].includes(url.pathname) &&
+        !(path === "/api/mercadolibre/reconnect-url" &&
+          capabilities?.ml_reconnect === true && capabilities.synthetic === false) &&
         !capabilities?.writes
       )
         throw new Error("Interfaz de sólo lectura");
@@ -174,6 +176,7 @@ export async function request(path: string, options: RequestInit = {}) {
         "/api/ecomm-app/stage/manual/start",
         "/api/mercadolibre/sync",
         "/api/mercadolibre/auth-url",
+        "/api/mercadolibre/reconnect-url",
         "/api/tiendanube/import-csv",
       ].includes(path)
     ) {

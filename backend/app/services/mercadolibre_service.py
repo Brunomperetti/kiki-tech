@@ -47,7 +47,7 @@ class MercadoLibreService:
         except InvalidToken as exc:
             raise ValueError("No se pudieron leer las credenciales de Mercado Libre.") from exc
 
-    def auth_url(self) -> str:
+    def auth_url(self, *, reconnect: bool = False) -> str:
         if not all(
             [
                 self.settings.ml_client_id,
@@ -57,6 +57,16 @@ class MercadoLibreService:
         ):
             raise ValueError("La integración de Mercado Libre no está configurada.")
         state = secrets.token_urlsafe(32)
+        if reconnect:
+            self._fernet()
+            connection = self.repo.ml_connection()
+            if not connection or not connection.user_id:
+                raise ValueError("No hay una cuenta de Mercado Libre vinculada.")
+            # Bind this one-time authorization to the existing seller without exposing its ID.
+            state = "reconnect." + state
+            digest = self._state_hash(state + ":" + connection.user_id)
+        else:
+            digest = self._state_hash(state)
         now = datetime.now(timezone.utc)
         self.db.execute(
             delete(MercadoLibreOAuthState).where(
@@ -65,7 +75,7 @@ class MercadoLibreService:
         )
         self.db.add(
             MercadoLibreOAuthState(
-                state_hash=self._state_hash(state),
+                state_hash=digest,
                 expires_at=now + timedelta(minutes=self.settings.ml_state_ttl_minutes),
             )
         )
@@ -74,10 +84,21 @@ class MercadoLibreService:
 
     def connect(self, code: str, state: str) -> MercadoLibreConnection:
         now = datetime.now(timezone.utc)
+        reconnect = state.startswith("reconnect.")
+        if reconnect:
+            if not self.settings.kiki_v2_enabled or not self.settings.kiki_v2_ml_reconnect_enabled:
+                raise ValueError("Reconexión deshabilitada.")
+            current = self.repo.ml_connection()
+            if not current:
+                raise ValueError("La cuenta vinculada ya no existe.")
+            seller = current.user_id
+            digest = self._state_hash(state + ":" + seller)
+        else:
+            digest = self._state_hash(state)
         saved = self.db.scalar(
             select(MercadoLibreOAuthState).where(
-                MercadoLibreOAuthState.state_hash == self._state_hash(state)
-            )
+                MercadoLibreOAuthState.state_hash == digest
+            ).with_for_update()
         )
         if not saved or saved.used_at or _aware(saved.expires_at) <= now:
             raise ValueError("OAuth state inválido o vencido.")
@@ -88,7 +109,15 @@ class MercadoLibreService:
         user = MercadoLibreClient(
             self.settings, token["access_token"], self.transport
         ).get_current_user()
-        connection = self.repo.ml_connection()
+        if reconnect:
+            connection = self.db.scalar(
+                select(MercadoLibreConnection).order_by(MercadoLibreConnection.id)
+                .limit(1).with_for_update().execution_options(populate_existing=True)
+            )
+            if not connection or connection.user_id != seller or str(user.get("id")) != seller:
+                raise ValueError("La cuenta no coincide con el vendedor vinculado. No se reemplazó la conexión.")
+        else:
+            connection = self.repo.ml_connection()
         values = {
             "user_id": str(user["id"]),
             "access_token": self._encrypt(token["access_token"]),

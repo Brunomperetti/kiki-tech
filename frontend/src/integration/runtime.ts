@@ -7,6 +7,7 @@ export type Capabilities = {
   enabled: boolean;
   writes: boolean;
   connections: boolean;
+  ml_reconnect?: boolean;
   ecomm_manual_refresh: boolean;
   documents: boolean;
   document_upload: boolean;

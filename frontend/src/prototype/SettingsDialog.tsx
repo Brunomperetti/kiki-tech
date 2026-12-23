@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { production, capabilities } from "../integration/runtime";
 export function SettingsDialog({
   advanced,
   showPrices,
@@ -60,7 +61,9 @@ export function SettingsDialog({
         Mostrar filtros y detalles avanzados
       </label>
       <p className="o-warning">
-        {connected
+        {connected && production && capabilities?.synthetic === false
+          ? "Conectado al backend de KIKI. Las preferencias de pantalla no cambian los permisos de conexión."
+          : connected
           ? "Backend aislado con autenticación de prueba. OpenAI real e investigación externa desactivados. Estas preferencias no modifican integraciones, credenciales ni presupuestos."
           : "Modo demostración: datos simulados y conexiones bloqueadas. No se necesitan credenciales."}
       </p>
