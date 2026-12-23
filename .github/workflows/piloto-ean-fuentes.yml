@@ -1,0 +1,24 @@
+name: Piloto lectura fuentes EAN
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/piloto-ean-fuentes.yml'
+jobs:
+  consulta-publica:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consultar Open Food Facts y Mercado Libre
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.error
+          codes=['8410771100649','7793396000039','3017620422003']
+          for code in codes:
+              url='https://world.openfoodfacts.org/api/v2/product/'+code+'.json'
+              req=urllib.request.Request(url,headers={'User-Agent':'KikiTechResearch/1.0 (github.com/Brunomperetti/kiki-tech)','Accept':'application/json'})
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as response:
+                      data=json.load(response); p=data.get('product') or {}
+                      print(json.dumps({'fuente':'Open Food Facts','codigo_consultado':code,'http':response.status,'estado':data.get('status'),'nombre':p.get('product_name'),'marca':p.get('brands'),'cantidad':p.get('quantity'),'imagen':bool(p.get('image_url'))},ensure_ascii=False))
+              except urllib.error.HTTPError as e: print(json.dumps({'fuente':'Open Food Facts','codigo':code,'http':e.code}))
+              except Exception as e: print(json.dumps({'fuente':'Open Food Facts','codigo':code,'error':type(e).__name__}))
+          PY
